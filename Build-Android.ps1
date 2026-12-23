@@ -15,10 +15,10 @@ Select-String -Path $log -Pattern 'PASS rules|APK verified by Unity'
 $sdk = Join-Path (Split-Path $Editor) 'Data\PlaybackEngines\AndroidPlayer'
 $env:JAVA_HOME = Join-Path $sdk 'OpenJDK'
 $tools = Join-Path $sdk 'SDK\build-tools\36.0.0'
-$apk = Join-Path $PSScriptRoot 'Builds\PC-Creator-X-0.1.0.apk'
+$apk = Join-Path $PSScriptRoot 'Builds\PC-Creator-X-0.2.0.apk'
 if ($Release) {
     & "$PSScriptRoot\Sign-Android.ps1" -Editor $Editor
-    $apk=Join-Path $PSScriptRoot 'Builds\Release\pc-creator-x-0.1.0.apk'
+    $apk=Join-Path $PSScriptRoot 'Builds\Release\pc-creator-x-0.2.0.apk'
 }
 & "$tools\apksigner.bat" verify --verbose $apk
 if ($LASTEXITCODE) {throw 'Подпись APK не прошла проверку'}

@@ -37,8 +37,8 @@ public static class Factory
         PlayerSettings.productName = "PC Creator X";
         PlayerSettings.companyName = "PC Creator Mobile";
         AppIcon();
-        PlayerSettings.bundleVersion = "0.1.0";
-        PlayerSettings.Android.bundleVersionCode = 1;
+        PlayerSettings.bundleVersion = "0.2.0";
+        PlayerSettings.Android.bundleVersionCode = 2;
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.pccreatormobile.pccreatorx");
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
         PlayerSettings.allowedAutorotateToPortrait = false;
@@ -91,7 +91,7 @@ public static class Factory
         Checks.Rules();
         Setup();
         Directory.CreateDirectory("Builds");
-        var report = BuildPipeline.BuildPlayer(new[]{ScenePath},"Builds/PC-Creator-X-0.1.0.apk",BuildTarget.Android,BuildOptions.None);
+        var report = BuildPipeline.BuildPlayer(new[]{ScenePath},"Builds/PC-Creator-X-0.2.0.apk",BuildTarget.Android,BuildOptions.None);
         if(report.summary.result!=BuildResult.Succeeded) throw new Exception("APK failed");
         Debug.Log("APK verified by Unity " + report.summary.totalSize);
     }

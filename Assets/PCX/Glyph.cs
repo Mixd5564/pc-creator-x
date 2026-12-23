@@ -1,0 +1,88 @@
+using UnityEngine;
+using UnityEngine.UI;
+
+public enum Symbol { Case,Cube,Tools,Book,Next,Back,House,Close,Plus,Check,Turn,Zoom,Minus,Undo,
+    Wallet,Day,Target,Screen,Board,Dust,Shield,Gpu,User,Bank,Sound,Mute,Pause,Play,Arrows,Sun,Download,Chip,Power }
+
+[RequireComponent(typeof(CanvasRenderer))]
+public sealed class Glyph : MaskableGraphic
+{
+    public Symbol symbol;
+    VertexHelper mesh;
+    float unit;
+    Vector2 center;
+    Vector2 Point(float x,float y)=>center+new Vector2(x-12,12-y)*unit;
+    void Dot(float x,float y,float radius){
+        int n=mesh.currentVertCount;
+        var p=Point(x,y);
+        mesh.AddVert(p,color,Vector2.zero);
+        for(int i=0;i<12;i++){
+            float a=i*Mathf.PI/6;
+            mesh.AddVert(p+unit*radius*new Vector2(Mathf.Cos(a),Mathf.Sin(a)),color,Vector2.zero);
+            mesh.AddTriangle(n,n+i+1,n+1+(i+1)%12);
+        }
+    }
+    void Path(params float[] coords){
+        for(int i=0;i<coords.Length;i+=2){
+            Dot(coords[i],coords[i+1],.97f);
+            if(i==0)continue;
+            var a=Point(coords[i-2],coords[i-1]);var b=Point(coords[i],coords[i+1]);
+            Vector2 s=Vector2.Perpendicular((b-a).normalized)*(.96f*unit);
+            int n=mesh.currentVertCount;
+            mesh.AddVert(a+s,color,Vector2.zero);mesh.AddVert(b+s,color,Vector2.zero);
+            mesh.AddVert(b-s,color,Vector2.zero);mesh.AddVert(a-s,color,Vector2.zero);
+            mesh.AddTriangle(n,n+1,n+2);mesh.AddTriangle(n,n+2,n+3);
+        }
+    }
+    void Rect(float x,float y,float w,float h)=>Path(x,y,x+w,y,x+w,y+h,x,y+h,x,y);
+    void Arc(float x,float y,float r,float a=0,float end=360){
+        int n=mesh.currentVertCount;
+        for(int i=0;i<=28;i++){
+            float t=Mathf.Lerp(a,end,i/28f)*Mathf.Deg2Rad;
+            Vector2 d=new Vector2(Mathf.Cos(t),Mathf.Sin(t))*unit;
+            mesh.AddVert(Point(x,y)+d*(r-.94f),color,Vector2.zero);
+            mesh.AddVert(Point(x,y)+d*(r+.94f),color,Vector2.zero);
+            if(i>0){int k=n+i*2;mesh.AddTriangle(k-2,k-1,k);mesh.AddTriangle(k,k-1,k+1);}
+        }
+    }
+    protected override void OnPopulateMesh(VertexHelper vh){
+        mesh=vh;mesh.Clear();
+        var r=rectTransform.rect;center=r.center;unit=Mathf.Min(r.width,r.height)/24;
+        switch(symbol){
+            case Symbol.Case: Rect(2,7,20,14);Path(8,7,8,3,16,3,16,7);Path(2,12,12,15,22,12);Path(12,13,12,16);break;
+            case Symbol.Cube: Path(12,2,21,7,21,17,12,22,3,17,3,7,12,2);Path(3,7,12,12,21,7);Path(12,12,12,22);break;
+            case Symbol.Tools:
+                for(int i=0;i<3;i++){float y=5+7*i,x=i==1?16:8;Path(2,y,x-3,y);Arc(x,y,2.7f);Path(x+3,y,22,y);}break;
+            case Symbol.Book: Arc(12,12,10);Path(9,9,10,7,14,7,15,9,15,11,12,13,12,14);Dot(12,17.5f,1.15f);break;
+            case Symbol.Next: Path(9,5,16,12,9,19);break;
+            case Symbol.Back: Path(11,5,4,12,11,19);Path(4,12,21,12);break;
+            case Symbol.House: Path(2,10,12,2,22,10,22,21,2,21,2,10);Rect(6,11,12,10);Path(6,16,18,16);break;
+            case Symbol.Plus: Path(12,4,12,20);Path(4,12,20,12);break;
+            case Symbol.Close: Path(5,5,19,19);Path(5,19,19,5);break;
+            case Symbol.Check: Path(3,12,9,18,21,6);break;
+            case Symbol.Turn: Arc(12,12,9,35,327);Path(20,4,20,9,15,9);break;
+            case Symbol.Minus:
+            case Symbol.Zoom: Arc(10,10,7);Path(15,15,21,21);Path(7,10,13,10);if(symbol==Symbol.Zoom)Path(10,7,10,13);break;
+            case Symbol.Undo: Path(8,4,2,10,8,16);Path(2,10,13,10,18,12,21,16,21,20);break;
+            case Symbol.Wallet: Rect(2,6,20,14);Path(2,6,17,2,17,6);Path(22,11,15,11,15,15,22,15);break;
+            case Symbol.Day: Rect(3,5,18,16);Path(3,10,21,10);Path(8,2,8,7);Path(16,2,16,7);break;
+            case Symbol.Target: Arc(12,12,8);Dot(12,12,2);break;
+            case Symbol.Screen: Rect(2,4,20,13);Path(12,17,12,21);Path(7,21,17,21);break;
+            case Symbol.Board: Rect(5,4,14,17);Rect(9,2,6,4);Path(9,11,15,11);Path(9,16,13,16);break;
+            case Symbol.Dust: Path(9,4,11,11,17,13,11,15,9,21,7,15,2,13,7,11,9,4);Path(18,2,18,9);Path(15,6,21,6);Dot(19,18,1.6f);break;
+            case Symbol.Shield: Path(12,2,21,6,20,14,17,19,12,22,7,19,4,14,3,6,12,2);Path(8,12,11,15,16,9);break;
+            case Symbol.Gpu: Rect(3,6,19,12);Arc(9,12,3);Arc(17,12,3);Path(3,3,3,21);Path(8,20,17,20);break;
+            case Symbol.User: Arc(12,7,4);Arc(12,22,8,0,180);break;
+            case Symbol.Bank: Path(2,9,12,3,22,9,2,9);Path(2,21,22,21);for(int i=5;i<=19;i+=7)Path(i,12,i,18);break;
+            case Symbol.Mute:
+            case Symbol.Sound: Path(2,10,6,10,11,5,11,19,6,15,2,15,2,10);if(symbol==Symbol.Mute){Path(16,9,22,15);Path(16,15,22,9);}else{Arc(11,12,6,-45,45);Arc(11,12,10,-45,45);}break;
+            case Symbol.Pause: Rect(6,4,3,16);Rect(15,4,3,16);break;
+            case Symbol.Play: Path(6,3,21,12,6,21,6,3);break;
+            case Symbol.Arrows: Path(2,12,22,12);Path(6,8,2,12,6,16);Path(18,8,22,12,18,16);break;
+            case Symbol.Sun: Arc(12,12,5);for(int i=0;i<8;i++){var d=Metal.Rad(i*Mathf.PI/4);Path(12+8*d.x,12+8*d.y,12+10*d.x,12+10*d.y);}break;
+            case Symbol.Download: Path(12,2,12,16);Path(6,10,12,16,18,10);Path(3,17,3,21,21,21,21,17);break;
+            case Symbol.Power: Arc(12,13,9,130,410);Path(12,2,12,12);break;
+            case Symbol.Chip: Rect(5,5,14,14);Rect(9,9,6,6);for(int i=8;i<=16;i+=4){Path(i,2,i,5);Path(i,19,i,22);Path(2,i,5,i);Path(19,i,22,i);}break;
+        }
+    }
+}

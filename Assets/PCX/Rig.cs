@@ -10,6 +10,8 @@ internal sealed class Rig
     readonly List<Transform> fans=new List<Transform>();
     readonly Material material=new Material(Resources.Load<Shader>("Workshop"));
     readonly Material roomMaterial=new Material(Resources.Load<Shader>("Workshop"));
+    readonly Transform backdrop;
+    readonly Garage garage;
     float power=1;
     public static readonly V[] Slots={
         new V(-.92f,2.4f,.55f),new V(-.64f,2.88f,.28f),new V(-.64f,2.88f,.19f),
@@ -25,8 +27,11 @@ internal sealed class Rig
         cam=camera;
         cam.fieldOfView=29;
         cam.nearClipPlane=.1f;
-        cam.farClipPlane=60;
-        BuildRoom();
+        cam.farClipPlane=90;
+        backdrop=BuildRoom();
+        var interior=new Material(roomMaterial);
+        interior.SetFloat("_Interior",1);
+        garage=new Garage(interior);
         var g=new Metal();
         g.Box(0,2.32f,.92f,4.14f,4.24f,.16f,iron,.32f,.04f);
         g.Box(0,2.32f,.76f,3.86f,4,.2f,black);
@@ -152,7 +157,7 @@ internal sealed class Rig
         g=new Metal();g.Blades(.806f*r);
         fans.Add(g.Bake("Rotor",frame,material));
     }
-    void BuildRoom(){
+    Transform BuildRoom(){
         var g=new Metal();
         g.Box(0,-.13f,0,55,.26f,28,0x353b43,0);
         g.Box(0,-.067f,0,6.65f,.15f,3.87f,0x1c242c,0);
@@ -183,18 +188,25 @@ internal sealed class Rig
                 g.Box(x,2.83f,4.25f,.161f,.59f,.16f,j%3==0?0xb54b23:black,.18f,.04f);
             }
         }
-        g.Bake("Workshop",null,roomMaterial);
+        return g.Bake("Workshop",null,roomMaterial);
+    }
+    public void EnterGarage(bool walk){
+        garage.space.gameObject.SetActive(walk);
+        backdrop.gameObject.SetActive(!walk);
+        root.position=walk?V.up*.056f:V.zero;
+        cam.fieldOfView=walk?61:29;
     }
     public void Show(int count,int dirty=0,bool gpuRemoved=false){
         for(int i=0;i<9;i++)parts[i].gameObject.SetActive(i<count);
         if(gpuRemoved){parts[6].gameObject.SetActive(false);parts[8].gameObject.SetActive(false);}
         for(int i=0;i<3;i++)dust[i].gameObject.SetActive(i>=3-dirty);
     }
-    public void Tick(float center,bool menu){
+    public void Tick(float center,bool menu,bool walk=false){
         power=Mathf.MoveTowards(power,running?1:0,Time.deltaTime*3);
         material.SetFloat("_Power",power);
         foreach(var f in fans)if(power>0) f.Rotate(0,0,Time.deltaTime*power*320);
-        root.localRotation=Quaternion.Euler(0,angle+(menu?Mathf.Sin(Time.time*.31f)*4:0),0);
+        root.localRotation=Quaternion.Euler(0,walk?26:angle+(menu?Mathf.Sin(Time.time*.31f)*4:0),0);
+        if(walk)return;
         float h=(menu?6.48f:6.89f)*Mathf.Max(1,1.76f/cam.aspect)/zoom;
         cam.transform.rotation=Quaternion.Euler(menu?10:7,0,0);
         cam.transform.position=V.up*2.25f-cam.transform.forward*(h*.5f/Mathf.Tan(cam.fieldOfView*Mathf.Deg2Rad*.5f))+V.right*(.5f-center)*h*cam.aspect;
