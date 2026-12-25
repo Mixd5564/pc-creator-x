@@ -2,7 +2,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 public enum Symbol { Case,Cube,Tools,Book,Next,Back,House,Close,Plus,Check,Turn,Zoom,Minus,Undo,
-    Wallet,Day,Target,Screen,Board,Dust,Shield,Gpu,User,Bank,Sound,Mute,Pause,Play,Arrows,Sun,Download,Chip,Power }
+    Wallet,Day,Target,Screen,Board,Dust,Shield,Gpu,User,Bank,Sound,Mute,Pause,Play,Arrows,Sun,Download,Chip,Power,Previous,Usb,Wifi,Document,Bin }
 
 [RequireComponent(typeof(CanvasRenderer))]
 public sealed class Glyph : MaskableGraphic
@@ -49,11 +49,16 @@ public sealed class Glyph : MaskableGraphic
         mesh=vh;mesh.Clear();
         var r=rectTransform.rect;center=r.center;unit=Mathf.Min(r.width,r.height)/24;
         switch(symbol){
+            case Symbol.Usb: Path(12,21,12,3,9,6);Path(12,3,15,6);Path(12,17,6,12,6,9);Path(12,14,18,10,18,7);Dot(6,9,1.7f);Dot(12,20,2);Rect(17,6,2,2);break;
+            case Symbol.Wifi: Arc(12,20,16,46,134);Arc(12,20,11,46,134);Arc(12,20,6,46,134);Dot(12,19,1.8f);break;
+            case Symbol.Document: Path(5,2,14,2,19,7,19,22,5,22,5,2);Path(14,2,14,7,19,7);Path(8,12,16,12);Path(8,16,15,16);break;
+            case Symbol.Bin: Path(5,6,7,21,17,21,19,6);Path(3,6,21,6);Path(9,6,9,3,15,3,15,6);Path(10,10,10,17);Path(14,10,14,17);break;
             case Symbol.Case: Rect(2,7,20,14);Path(8,7,8,3,16,3,16,7);Path(2,12,12,15,22,12);Path(12,13,12,16);break;
             case Symbol.Cube: Path(12,2,21,7,21,17,12,22,3,17,3,7,12,2);Path(3,7,12,12,21,7);Path(12,12,12,22);break;
             case Symbol.Tools:
                 for(int i=0;i<3;i++){float y=5+7*i,x=i==1?16:8;Path(2,y,x-3,y);Arc(x,y,2.7f);Path(x+3,y,22,y);}break;
             case Symbol.Book: Arc(12,12,10);Path(9,9,10,7,14,7,15,9,15,11,12,13,12,14);Dot(12,17.5f,1.15f);break;
+            case Symbol.Previous: Path(15,5,8,12,15,19);break;
             case Symbol.Next: Path(9,5,16,12,9,19);break;
             case Symbol.Back: Path(11,5,4,12,11,19);Path(4,12,21,12);break;
             case Symbol.House: Path(2,10,12,2,22,10,22,21,2,21,2,10);Rect(6,11,12,10);Path(6,16,18,16);break;

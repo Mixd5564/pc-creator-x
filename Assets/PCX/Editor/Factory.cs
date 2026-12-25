@@ -37,8 +37,8 @@ public static class Factory
         PlayerSettings.productName = "PC Creator X";
         PlayerSettings.companyName = "PC Creator Mobile";
         AppIcon();
-        PlayerSettings.bundleVersion = "0.2.0";
-        PlayerSettings.Android.bundleVersionCode = 2;
+        PlayerSettings.bundleVersion = "0.4.0";
+        PlayerSettings.Android.bundleVersionCode = 4;
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.pccreatormobile.pccreatorx");
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
         PlayerSettings.allowedAutorotateToPortrait = false;
@@ -60,19 +60,13 @@ public static class Factory
             cam.GetUniversalAdditionalCameraData().renderPostProcessing = true;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(.035f,.055f,.08f);
-            var light = new GameObject("Bench lamp",typeof(Light)).GetComponent<Light>();
-            light.type = LightType.Directional;
-            light.shadows = LightShadows.Soft;
-            light.intensity = 1.65f;
-            light.color = new Color(1,.93f,.84f);
-            light.transform.rotation = Quaternion.Euler(43,32,0);
+            new GameObject("Bench lamp",typeof(Light));
             var v = new GameObject("Workshop grade",typeof(Volume)).GetComponent<Volume>();
             v.isGlobal = true;
             var p = ScriptableObject.CreateInstance<VolumeProfile>();
             AssetDatabase.CreateAsset(p,"Assets/PCX/Grade.asset");
             var bloom = p.Add<Bloom>();
-            bloom.intensity.Override(.4f);
-            bloom.threshold.Override(.91f);
+
             AssetDatabase.AddObjectToAsset(bloom,p);
             var vignette = p.Add<Vignette>();
             vignette.intensity.Override(.29f);
@@ -80,18 +74,72 @@ public static class Factory
             v.sharedProfile = p;
             EditorUtility.SetDirty(p);
         }
+        ConfigureLighting();
         EditorSceneManager.SaveScene(scene, ScenePath);
         EditorBuildSettings.scenes = new[]{new EditorBuildSettingsScene(ScenePath,true)};
         AssetDatabase.SaveAssets();
         Debug.Log($"BASELINE {GraphicsSettings.currentRenderPipeline} quality={QualitySettings.GetQualityLevel()} post={Camera.main.GetUniversalAdditionalCameraData().renderPostProcessing} profile={UnityEngine.Object.FindAnyObjectByType<Volume>().sharedProfile}");
     }
+    const string ProbePath="Assets/PCX/WorkshopReflection.exr";
+
+    static ReflectionProbe ConfigureLighting(){
+        var light=GameObject.Find("Bench lamp").GetComponent<Light>();
+        light.type=LightType.Directional;
+        light.shadows=LightShadows.Soft;
+        light.shadowStrength=.68f;
+        light.intensity=1.38f;
+        light.color=new Color(1,.91f,.8f);
+        light.transform.rotation=Quaternion.Euler(49,26,0);
+        RenderSettings.sun=light;
+        RenderSettings.ambientMode=AmbientMode.Trilight;
+        RenderSettings.ambientSkyColor=new Color(.62f,.74f,.87f);
+        RenderSettings.ambientEquatorColor=new Color(.49f,.55f,.64f);
+        RenderSettings.ambientGroundColor=new Color(.34f,.32f,.31f);
+        var profile=AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/PCX/Grade.asset");
+        if(!profile.TryGet(out Bloom bloom))throw new Exception("Missing workshop Bloom");
+        bloom.intensity.Override(.22f);
+        bloom.threshold.Override(1.05f);
+        bloom.highQualityFiltering.Override(false);
+        EditorUtility.SetDirty(bloom);
+        var probe=UnityEngine.Object.FindAnyObjectByType<ReflectionProbe>();
+        if(!probe)probe=new GameObject("Workshop reflections",typeof(ReflectionProbe)).GetComponent<ReflectionProbe>();
+        probe.transform.position=new Vector3(0,4,-4);
+        probe.center=new Vector3(0,0,-13);
+        probe.size=new Vector3(50,28,44);
+        probe.resolution=128;
+        probe.farClipPlane=65;
+        probe.mode=ReflectionProbeMode.Custom;
+        probe.customBakedTexture=AssetDatabase.LoadAssetAtPath<Cubemap>(ProbePath);
+        return probe;
+    }
+
+    [MenuItem("PC Creator X/Bake workshop lighting")]
+    public static void BakeWorkshop(){
+        var scene=EditorSceneManager.OpenScene(ScenePath);
+        var probe=ConfigureLighting();
+        probe.customBakedTexture=null;
+        var room=Garage.Build();
+        try{
+            foreach(var r in room.GetComponentsInChildren<Renderer>())
+                GameObjectUtility.SetStaticEditorFlags(r.gameObject,StaticEditorFlags.ReflectionProbeStatic);
+            if(!Lightmapping.BakeReflectionProbe(probe,ProbePath))throw new Exception("Workshop reflection bake failed");
+        }finally{
+            UnityEngine.Object.DestroyImmediate(room);
+        }
+        AssetDatabase.ImportAsset(ProbePath,ImportAssetOptions.ForceSynchronousImport);
+        probe.customBakedTexture=AssetDatabase.LoadAssetAtPath<Cubemap>(ProbePath);
+        if(!probe.customBakedTexture)throw new Exception("Missing workshop cubemap");
+        EditorSceneManager.SaveScene(scene,ScenePath);
+        AssetDatabase.SaveAssets();
+    }
+
     [MenuItem("PC Creator X/Build Android")]
     public static void Android()
     {
         Checks.Rules();
         Setup();
         Directory.CreateDirectory("Builds");
-        var report = BuildPipeline.BuildPlayer(new[]{ScenePath},"Builds/PC-Creator-X-0.2.0.apk",BuildTarget.Android,BuildOptions.None);
+        var report = BuildPipeline.BuildPlayer(new[]{ScenePath},"Builds/PC-Creator-X-0.4.0.apk",BuildTarget.Android,BuildOptions.None);
         if(report.summary.result!=BuildResult.Succeeded) throw new Exception("APK failed");
         Debug.Log("APK verified by Unity " + report.summary.totalSize);
     }

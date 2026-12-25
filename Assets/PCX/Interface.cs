@@ -85,6 +85,11 @@ public partial class PCGame : MonoBehaviour
         t.resizeTextForBestFit=true;t.resizeTextMinSize=Mathf.Min(17,size);t.resizeTextMaxSize=size;
         return t;
     }
+    RawImage PreviewImage(Texture2D icon,float x,float y,float size,Transform parent){
+        var image=Element("Part preview",x,y,size,size,parent).gameObject.AddComponent<RawImage>();
+        image.texture=icon;image.raycastTarget=false;
+        return image;
+    }
     Image Tile(float x,float y,float w,float h,int c,float opacity=1,Transform parent=null,float radius=16){
         var img=Panel(x,y,w,h,c,opacity,parent);
         img.sprite=corner;img.type=Image.Type.Sliced;img.pixelsPerUnitMultiplier=20/radius;
@@ -110,7 +115,7 @@ public partial class PCGame : MonoBehaviour
         var colors=btn.colors;colors.pressedColor=new Color(.65f,.7f,.78f);colors.fadeDuration=.07f;btn.colors=colors;
         btn.navigation=new Navigation{mode=Navigation.Mode.None};
         btn.interactable=enabled;
-        btn.onClick.AddListener(()=>{if(busy)return;Beep(480,.045f);fn();});
+        btn.onClick.AddListener(()=>{if(busy)return;if(fn!=Finish)fx.Play("ui_tap");fn();});
         if(str.Length>0)Txt(str,8,0,w-16,h,size,!enabled?muted:primary?onAccent:white,1,A.MiddleCenter,bg.transform);
         return btn;
     }
@@ -138,9 +143,9 @@ public partial class PCGame : MonoBehaviour
         var title=Txt("PC CREATOR",x-6,Y+117,461,100,82,white,2);
         title.fontStyle=FontStyle.Italic;
         var cross=Txt("X",x+451,Y+110,94,110,94,gold,2);cross.fontStyle=FontStyle.Italic;
-        bool started=career.job>=0||career.done>0||career.room>0;
-        string summary=started?Workshop.Rooms[career.room]+"   /   День "+career.day+"   /   "+Money(career.balance):"От первого заказа до своей компании";
-        MainChoice(started?"Продолжить карьеру":"Начать карьеру",summary,Symbol.Case,x,Y+264,()=>Play(false),true);
+        bool started=career.Started;
+        string summary=started?Workshop.Rooms[career.room]+"   /   "+career.Calendar+"   /   "+Money(career.balance):"От первого заказа до своей компании";
+        MainChoice(started?"Продолжить карьеру":"Начать карьеру",summary,Symbol.Case,x,Y+264,()=>{if(started)Play(false);else NewCareer();},true);
         MainChoice("Песочница","Свободная сборка без бюджета",Symbol.Cube,x,Y+382,()=>Play(true),false);
         var settings=Btn("",x,Y+507,235,74,()=>OpenSettings(Page.Menu));settings.name="Настройки";
         Icon(Symbol.Tools,22,22,30,white,settings.transform);
@@ -148,7 +153,8 @@ public partial class PCGame : MonoBehaviour
         var guide=Btn("",x+249,Y+507,237,74,()=>Go(Page.Help));guide.name="Как играть";
         Icon(Symbol.Book,22,22,30,white,guide.transform);
         Txt("Как играть",69,0,156,74,23,white,1,A.MiddleLeft,guide.transform);
-        Txt("PCX    /    v0.2.0",x,Y+632,334,44,18,muted,1);
+        Txt("PCX    /    v"+Application.version,x,Y+632,210,44,18,muted,1);
+        if(started)Btn("Новая карьера",x+249,Y+616,237,62,NewCareer,false,true,21);
         ActionIcon("Звук",sound?Symbol.Sound:Symbol.Mute,R-66,Y+32,66,()=>{sound=!sound;Save();Draw();});
     }
     void Top(string name){
@@ -156,10 +162,10 @@ public partial class PCGame : MonoBehaviour
         Panel(0,Y+94,W,1,line);
         ActionIcon("Назад",Symbol.Back,L,Y+15,64,Back);
         Txt(name,L+88,Y+9,499,75,35,white,2);
-        if(game!=null&&page!=Page.Options&&page!=Page.Help){
+        if(game!=null&&page!=Page.Options&&page!=Page.Help&&page!=Page.Create){
             if(!game.sandbox){
                 Icon(Symbol.Day,R-412,Y+33,28,muted);
-                Txt("День "+game.day,R-370,Y+11,137,69,24,white,1);
+                Txt(game.Calendar,R-370,Y+11,137,69,24,white,1);
                 Tile(R-222,Y+17,222,60,blue,.12f);
                 Icon(Symbol.Wallet,R-201,Y+33,28,blue);
                 Txt(Money(game.balance),R-165,Y+11,144,70,26,blue,1,A.MiddleRight);
@@ -172,22 +178,22 @@ public partial class PCGame : MonoBehaviour
     Page settingsOrigin;
     void OpenSettings(Page from){settingsOrigin=from;Go(Page.Options);}
     void Segment(string name,float x,float y,float w,bool active,Action action){
-        Btn(name,x,y,w,65,action,active,true,22);
+        Btn(name,x,y,w,59,action,active,true,21);
     }
     void Options(){
         Heading("Настройки");
         float a=L,b=R-657;
-        string[] labels={"Тема интерфейса","Режим сборки","Скорость обзора","Звуки","Названия брендов"};
-        string[] desc={"Цвета всех меню и кнопок",manual?"Укажите место установки на корпусе":"Детали встают на место сразу","Чувствительность поворота камеры","Кнопки и работа за верстаком","Таблица с настоящими названиями"};
-        for(int i=0;i<5;i++){
-            float y=Y+119+102*i;
-            Txt(labels[i],a,y,470,43,26,white,1);
-            Txt(desc[i],a,y+41,500,36,19,muted);
-            if(i<4)Panel(L,y+88,R-L,1,line);
+        string[] labels={"Тема интерфейса","Режим сборки","Скорость обзора","Звуки","Качество графики","Счётчик FPS","Вибрация","Названия брендов"};
+        string[] desc={"Цвета всех меню и кнопок",Description[(int)difficulty],"Чувствительность поворота камеры","Кнопки и работа за верстаком","Тени, Bloom и масштаб рендера","Частота кадров в правом углу","Отклик при сборке, POST и выдаче","Таблица с настоящими названиями"};
+        for(int i=0;i<8;i++){
+            float y=Y+98+70*i;
+            Txt(labels[i],a,y,470,37,23,white,1);
+            Txt(desc[i],a,y+32,500,31,18,muted);
+            if(i<7)Panel(L,y+67,R-L,1,line);
         }
         for(int i=0;i<3;i++){
             int id=i;
-            var button=Btn("",b+i*222,Y+126,211,66,()=>{theme=id;Tint();Save();Draw();});
+            var button=Btn("",b+i*222,Y+99,211,65,()=>{theme=id;Tint();Save();Draw();});
             button.name=ThemeNames[i];
             if(theme==i)button.GetComponent<Image>().color=C(gold);
             int fg=theme==i?onAccent:white;
@@ -196,14 +202,25 @@ public partial class PCGame : MonoBehaviour
             Txt(ThemeNames[i],56,0,116,66,21,fg,1,A.MiddleLeft,button.transform);
             if(theme==i)Icon(Symbol.Check,172,21,23,fg,button.transform);
         }
-        Segment("Ручная",b,Y+229,322,manual,()=>{manual=true;Save();Draw();});
-        Segment("Упрощённая",b+334,Y+229,322,!manual,()=>{manual=false;Save();Draw();});
+        for(int i=0;i<3;i++){
+            int id=i;
+            var button=Btn(Modes[i].Replace(" (","\n("),b+i*222,Y+171,211,63,()=>SetMode((AssemblyDifficulty)id),i==(int)difficulty,true,19);
+            button.name=Modes[i];
+        }
         string[] speed={"Низкая","Обычная","Высокая"};
-        for(int i=0;i<3;i++){int id=i;Segment(speed[i],b+222*i,Y+331,211,i==sensitivity,()=>{sensitivity=id;Save();Draw();});}
-        Segment("Включены",b,Y+433,322,sound,()=>{sound=true;Beep(790);Save();Draw();});
-        Segment("Выключены",b+334,Y+433,322,!sound,()=>{sound=false;Save();Draw();});
-        Btn("Экспорт JSON",b,Y+535,656,65,()=>{try{notice=Names.Export();}catch(Exception){notice="Не удалось записать файл";}Draw();});
-        Txt(notice==""?"Настройки сохраняются автоматически":notice,a,Y+630,R-a,66,20,notice==""?muted:blue,1);
+        for(int i=0;i<3;i++){int id=i;Segment(speed[i],b+222*i,Y+243,211,i==sensitivity,()=>{sensitivity=id;Save();Draw();});}
+        Segment("Включены",b,Y+313,322,sound,()=>{sound=true;SyncAudio();fx.Play("ui_tap");Save();Draw();});
+        Segment("Выключены",b+334,Y+313,322,!sound,()=>{sound=false;Save();Draw();});
+        for(int i=0;i<3;i++){
+            int id=i;
+            Segment(Presets[i],b+222*i,Y+383,211,i==graphicsLevel,()=>{SetGraphics(id);Save();Draw();});
+        }
+        Segment("Показать FPS",b,Y+453,322,showFps,()=>{showFps=true;Save();Draw();});
+        Segment("Скрыть FPS",b+334,Y+453,322,!showFps,()=>{showFps=false;Save();Draw();});
+        Segment("Вкл.",b,Y+523,322,vibration.Enabled,()=>{vibration.Enabled=true;Save();Draw();});
+        Segment("Выкл.",b+334,Y+523,322,!vibration.Enabled,()=>{vibration.Enabled=false;Save();Draw();});
+        Btn("Экспорт JSON",b,Y+593,656,59,()=>{try{notice=Names.Export();}catch(Exception){notice="Не удалось записать файл";}Draw();});
+        Txt(notice==""?"Настройки сохраняются автоматически":notice,a,Y+650,R-a,54,19,notice==""?muted:blue,1);
     }
     void Help(){
         Heading("Как играть");
@@ -211,7 +228,7 @@ public partial class PCGame : MonoBehaviour
         Symbol[] symbols={Symbol.Arrows,Symbol.Board,Symbol.Chip,Symbol.House};
         string[] details={"Двигайте джойстик слева и ведите пальцем по правой части экрана для обзора. На ПК используйте WASD и перетаскивание мышью.",
             "На левом терминале выберите заказ. Подойдите к рабочему столу или откройте его по кнопке. После проверки выдайте ПК клиенту.",
-            "Выберите деталь и коснитесь метки на корпусе. Для установки в одно касание включите упрощённый режим. Снятие детали возвращает её цену.",
+            "Аркадный режим — один тап. В остальных режимах касайтесь меток и удерживайте палец на CPU для пасты. Снятие возвращает цену детали.",
             "За каждые три заказа списываются аренда, зарплаты и проценты. На правом терминале можно нанимать мастеров и расширять бизнес."};
         for(int i=0;i<4;i++){
             float w=(R-L-20)*.5f,x=L+i%2*(w+20),y=Y+118+i/2*242;

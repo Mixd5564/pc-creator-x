@@ -1,0 +1,171 @@
+using System.Collections;
+using UnityEngine;
+using V=UnityEngine.Vector3;
+
+internal sealed partial class Rig
+{
+    // Mounts in mm, matching the Blender assembly. The last four attach the glass.
+    static readonly V[] Mounts={
+        new V(-182,126,54),new V(68,126,54),new V(-182,395,54),new V(68,395,54),
+        new V(-17,205,34),new V(-183,145,-94),new V(-183,171,-94),
+        new V(-209,39,-74),new V(-209,39,64),new V(-209,91,-74),new V(-209,91,64),
+        new V(-201,25,-109),new V(201,25,-109),new V(-201,439,-109),new V(201,439,-109)
+    };
+    static readonly V[] Ports={
+        new V(-74,55,-95),new V(65,296,34),new V(-56,75,-95),
+        new V(-148,394,36),new V(-38,55,-95),new V(54,176,-74)
+    };
+    static readonly int[] Groups={0,0,0,0,4,6,6,7,7,7,7,9,9,9,9};
+    readonly Transform[] screws=new Transform[15],leads=new Transform[3];
+    readonly SphereCollider[] targets=new SphereCollider[4];
+    readonly Renderer[] glow=new Renderer[4];
+    Transform latch;
+    Material teal,green,red;
+    int targetCount;
+    bool slot,glassScrews,rearView;
+    float savedAngle;
+    static Quaternion ScrewRotation(int i)=>Groups[i]==7?Quaternion.Euler(0,90,0):Quaternion.identity;
+
+    void BuildControls(){
+        for(int i=0;i<15;i++)screws[i]=Load("screw",root,Mounts[i]);
+        latch=Load("socket_latch",root,new V(-24,322,37));
+        var cables=parts[8].GetChild(0);
+        leads[0]=cables.Find("ATX");leads[1]=cables.Find("EPS");leads[2]=cables.Find("PCIe");
+        Material Light(Color color){
+            var m=new Material(rgb);
+            m.SetColor("_EmissionColor",color*2);
+            return m;
+        }
+        teal=Light(new Color(.01f,.85f,.95f));
+        green=Light(new Color(.07f,1,.28f));
+        red=Light(new Color(1,.02f,.01f));
+        for(int i=0;i<targets.Length;i++){
+            var hit=new GameObject("Assembly target").AddComponent<SphereCollider>();
+            hit.transform.SetParent(root,false);
+            hit.isTrigger=true;hit.radius=.36f;
+            targets[i]=hit;
+            var dot=Load("paste",hit.transform,V.zero);
+            glow[i]=dot.GetComponentInChildren<Renderer>();
+            glow[i].shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+            hit.gameObject.SetActive(false);
+        }
+    }
+    public void Paste(float progress){
+        parts[2].gameObject.SetActive(progress>0);
+        float radius=2.45f*Mathf.Sqrt(progress);
+        parts[2].GetChild(0).localScale=new V(radius,radius,1)*10;
+        if(targetCount>0)glow[0].enabled=progress==0;
+    }
+    public void Controls(Workshop w,bool interactive,bool pending,bool error){
+        foreach(var hit in targets)hit.gameObject.SetActive(false);
+        targetCount=0;
+        glassScrews=interactive&&w!=null&&w.Screwing&&w.fastenerPart==Workshop.Glass;
+        bool rear=interactive&&w!=null&&w.Screwing&&w.fastenerPart==7;
+        if(rear&&!rearView){savedAngle=angle;Adjust(0,1);angle=-55;}
+        if(!rear&&rearView&&interactive)angle=savedAngle;
+        rearView=rear;
+        bool hardware=w!=null&&(w.Hardware||w.Cleaning);
+        bool real=hardware&&w.Real;
+        if(hardware)glass.SetActive(w.GlassOn);
+        glass.transform.localPosition=V.zero;
+        bool Visible(int part)=>parts[part].gameObject.activeSelf||(upgrades[part]&&upgrades[part].gameObject.activeSelf);
+        latch.gameObject.SetActive(Visible(0));
+        latch.localRotation=Quaternion.Euler(hardware&&w.LatchOpen?95:0,0,0);
+        for(int i=0;i<screws.Length;i++){
+            int group=Groups[i];
+            bool fitted=group==Workshop.Glass?glass.activeSelf:Visible(group);
+            if(real&&w.Screwing&&group==w.fastenerPart)
+                fitted=w.Loosening!=((w.screwMask&(1<<(i-System.Array.IndexOf(Groups,group))))!=0);
+            screws[i].gameObject.SetActive(fitted);
+            screws[i].localPosition=Mounts[i]*.01f;
+            screws[i].localRotation=ScrewRotation(i);
+        }
+        bool wiring=real&&w.Wiring;
+        if(wiring||w?.job==4)parts[8].gameObject.SetActive(true);
+        for(int i=0;i<3;i++)
+            leads[i].gameObject.SetActive(wiring?i<w.wire||(i==w.wire&&w.action==AssemblyAction.Disconnect):
+                w?.job!=4||i<2||w.originalGpu||w.step>0&&w.action!=AssemblyAction.Tighten);
+        float size=hardware&&w.job==0&&w.step>=3?w.paste:.78f;
+        Paste(Visible(2)?size:0);
+        if(!interactive||!hardware||w.Ready||!w.Manual)return;
+        slot=pending||w.action==AssemblyAction.Paste;
+        void Point(int i,V p){
+            targetCount=Mathf.Max(targetCount,i+1);
+            targets[i].transform.localPosition=p;
+            targets[i].gameObject.SetActive(true);
+            glow[i].enabled=true;
+            glow[i].sharedMaterial=error?red:slot?green:teal;
+        }
+        if(w.Screwing){
+            int start=System.Array.IndexOf(Groups,w.fastenerPart);
+            for(int i=0;i<w.ScrewCount;i++)
+                if((w.screwMask&(1<<i))==0)Point(i,Mounts[start+i]*.01f);
+        }else if(wiring)Point(0,Ports[2*w.wire+(w.portSelected?1:0)]*.01f);
+        else if(slot)Point(0,Slots[w.Part]);
+        else if(w.action==AssemblyAction.InstallGlass||w.action==AssemblyAction.RemoveGlass)
+            Point(0,new V(1.65f,2.4f,-1.1f));
+        else if(w.action!=AssemblyAction.Select)Point(0,latch.localPosition);
+        UpdateLights();
+    }
+    // Keep low power connectors and the top fasteners clear of the HUD at maximum zoom.
+    void FrameControls(){
+        if(targetCount==0)return;
+        float lower=float.NegativeInfinity,upper=float.PositiveInfinity;
+        float tan=Mathf.Tan(cam.fieldOfView*Mathf.Deg2Rad*.5f);
+        for(int i=0;i<targetCount;i++){
+            if(!targets[i].gameObject.activeSelf)continue;
+            var p=cam.transform.InverseTransformPoint(targets[i].transform.position);
+            float middle=p.z*tan*(1-2*viewCenter);
+            float margin=p.z*tan*(viewSpan-.10f);
+            p.y-=middle;
+            lower=Mathf.Max(lower,p.y-margin);
+            upper=Mathf.Min(upper,p.y+margin);
+        }
+        cam.transform.position+=cam.transform.up*(lower>upper?(lower+upper)*.5f:Mathf.Clamp(0,lower,upper));
+    }
+    void UpdateLights(){
+        for(int i=0;i<targetCount;i++){
+            if(!targets[i].gameObject.activeSelf)continue;
+            // Keep the indicator on the viewing ray, ahead of any occluding hardware.
+            var dot=glow[i].transform;
+            dot.position=V.Lerp(targets[i].transform.position,cam.transform.position,.21f);
+            dot.rotation=cam.transform.rotation;
+            dot.localScale=V.one*(slot?13:9);
+        }
+    }
+    public int Hit(Vector2 pos){
+        int best=-1;
+        float distance=float.MaxValue;
+        for(int i=0;i<targetCount;i++){
+            var hit=targets[i];
+            if(!hit.gameObject.activeSelf)continue;
+            Vector2 point=cam.WorldToScreenPoint(hit.transform.position);
+            float d=Vector2.Distance(pos,point);
+            float radius=Vector2.Distance(point,cam.WorldToScreenPoint(hit.transform.position+cam.transform.right*hit.radius));
+            if(d<=Mathf.Max(radius,24)&&d<distance){best=i;distance=d;}
+        }
+        return best;
+    }
+    public IEnumerator Animate(Workshop w,int index){
+        if(!w.Screwing&&w.action!=AssemblyAction.RemoveGlass&&w.action!=AssemblyAction.InstallGlass&&
+           w.action!=AssemblyAction.OpenLatch&&w.action!=AssemblyAction.ReleaseCpu&&w.action!=AssemblyAction.CloseLatch)yield break;
+        targets[index].gameObject.SetActive(false);
+        for(float t=0;;t+=Time.unscaledDeltaTime*4){
+            float f=Mathf.SmoothStep(0,1,t);
+            if(w.Screwing){
+                int n=System.Array.IndexOf(Groups,w.fastenerPart)+index;
+                var screw=screws[n];
+                screw.gameObject.SetActive(true);
+                float travel=w.Loosening?f:1-f;
+                screw.localRotation=ScrewRotation(n)*Quaternion.Euler(0,0,travel*720);
+                screw.localPosition=Mounts[n]*.01f-ScrewRotation(n)*V.forward*(travel*.23f);
+            }else if(w.action==AssemblyAction.RemoveGlass||w.action==AssemblyAction.InstallGlass){
+                glass.SetActive(true);
+                float shift=w.action==AssemblyAction.RemoveGlass?f:1-f;
+                glass.transform.localPosition=new V(-.44f*shift,0,-.055f*Mathf.Min(1,shift*5));
+            }else latch.localRotation=Quaternion.Euler(95*(w.action==AssemblyAction.CloseLatch?1-f:f),0,0);
+            if(t>=1)break;
+            yield return null;
+        }
+    }
+}

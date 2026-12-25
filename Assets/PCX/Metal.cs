@@ -72,37 +72,6 @@ internal sealed class Metal
             if(inner>0) Face(D+h,C+h,C-h,D-h,col);
         }
     }
-    public void Wire(V a,V b,V c,V d,float radius,int rgb,float shine=.14f)
-    {
-        V prev=a;
-        for(int i=1;i<=16;i++){
-            float t=i/16f,s=1-t;
-            V next=s*s*s*a+3*s*s*t*b+3*s*t*t*c+t*t*t*d;
-            V dir=(next-prev).normalized;
-            var rot=Quaternion.FromToRotation(Z,dir);
-            for(int j=0;j<8;j++){
-                V r=rot*Rad(j*Mathf.PI/4)*radius, u=rot*Rad((j+1)*Mathf.PI/4)*radius;
-                Face(prev+r,prev+u,next+u,next+r,Paint(rgb,shine));
-            }
-            prev=next;
-        }
-    }
-    public void Blades(float size)
-    {
-        for(int i=0;i<9;i++){
-            float a=i*6.283185f/9;
-            for(int j=0;j<7;j++){
-                V Point(int row,float shift) {
-                    float t=row/7f;
-                    return (Rad(a+t*t*.63f+shift)*(.2f+.77f*t)+Z*(shift*.14f+t*.05f))*size;
-                }
-                Face(Point(j,0),Point(j,.48f),Point(j+1,.48f),Point(j+1,0),Paint(0x385069,.28f));
-            }
-        }
-        Ring(new V(0,0,-.013f),size*.26f,0,.048f,0x151d27);
-        Ring(new V(0,0,-.04f),size*.21f,size*.19f,.006f,0x798ca6);
-        for(int j=-1;j<2;j++) Box(j*size*.071f,0,-.05f,size*.033f,size*(.21f-.06f*Mathf.Abs(j)),.008f,0xb7d8f6);
-    }
     public Transform Bake(string name,Transform parent,Material mat)
     {
         var go=new GameObject(name,typeof(MeshFilter),typeof(MeshRenderer));

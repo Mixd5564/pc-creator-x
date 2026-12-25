@@ -1,0 +1,20 @@
+{
+  "parts": [
+    {"id":"b650","slot":"MB","name":"B650","brand":"ASYS","tier":"Base","year":2008,"price":119,"socket":"AM5","specLine":"AM5 · DDR5 · ATX","modelKey":"mb_base","iconKey":"mb_base"},
+    {"id":"b760","slot":"MB","name":"B760","brand":"ASYS","tier":"Pro","year":2012,"price":139,"socket":"LGA 1700","specLine":"LGA 1700 · DDR5","modelKey":"mb_pro","iconKey":"mb_pro"},
+    {"id":"r5_7600","score":1300,"slot":"CPU","name":"Ryzen 5 7600","brand":"AMDZ","tier":"Base","year":2008,"price":179,"socket":"AM5","tdp":65,"specLine":"AM5 · 65 Вт","modelKey":"cpu","iconKey":"cpu"},
+    {"id":"i5_14400","score":1850,"slot":"CPU","name":"Core i5-14400","brand":"Intal","tier":"Pro","year":2014,"price":205,"socket":"LGA 1700","tdp":65,"specLine":"LGA 1700 · 65 Вт","modelKey":"cpu","iconKey":"cpu"},
+    {"id":"mx6","slot":"Paste","name":"MX-6","brand":"Arctik","tier":"Base","year":2008,"price":6,"specLine":"Термопаста · 4 г","modelKey":"paste","iconKey":"paste"},
+    {"id":"ddr5_16","score":550,"slot":"RAM","name":"16 ГБ","brand":"Kington","tier":"Base","year":2008,"price":49,"specLine":"2 × 8 ГБ · DDR5","modelKey":"ram_base","iconKey":"ram_base"},
+    {"id":"ddr5_32","score":850,"slot":"RAM","name":"32 ГБ RGB","brand":"Kington","tier":"Pro","year":2013,"price":65,"specLine":"2 × 16 ГБ · DDR5","modelKey":"ram_pro","iconKey":"ram_pro"},
+    {"id":"980_1tb","slot":"SSD","name":"980","brand":"Samsang","tier":"Base","year":2009,"price":65,"specLine":"1 ТБ · M.2 NVMe","modelKey":"ssd_m2","iconKey":"ssd_m2"},
+    {"id":"990_2tb","slot":"SSD","name":"990","brand":"Samsang","tier":"Pro","year":2014,"price":129,"specLine":"2 ТБ · M.2 NVMe","modelKey":"ssd_m2","iconKey":"ssd_m2"},
+    {"id":"ak400","slot":"Cooler","name":"AK400","brand":"DeepKool","tier":"Base","year":2008,"price":35,"specLine":"4 теплотрубки","modelKey":"cooler_base","iconKey":"cooler_base"},
+    {"id":"ak620","slot":"Cooler","name":"AK620","brand":"DeepKool","tier":"Pro","year":2012,"price":69,"specLine":"6 теплотрубок","modelKey":"cooler_pro","iconKey":"cooler_pro"},
+    {"id":"rtx4060","score":3000,"slot":"GPU","name":"RTX 4060","brand":"NVIDEA","tier":"Base","year":2010,"price":295,"tdp":115,"minPsu":650,"specLine":"8 ГБ · 115 Вт","modelKey":"gpu_base","iconKey":"gpu_base"},
+    {"id":"rtx4080","score":4900,"slot":"GPU","name":"RTX 4080","brand":"NVIDEA","tier":"Pro","year":2015,"price":799,"tdp":320,"minPsu":850,"specLine":"16 ГБ · 320 Вт","modelKey":"gpu_pro","iconKey":"gpu_pro"},
+    {"id":"cx650","slot":"PSU","name":"CX650","brand":"Corsir","tier":"Base","year":2008,"price":65,"wattage":650,"specLine":"650 Вт · Bronze","modelKey":"psu_base","iconKey":"psu_base"},
+    {"id":"rm850","slot":"PSU","name":"RM850","brand":"Corsir","tier":"Pro","year":2013,"price":119,"wattage":850,"specLine":"850 Вт · Gold","modelKey":"psu_pro","iconKey":"psu_pro"},
+    {"id":"atx_kit","slot":"Cables","name":"Набор кабелей","brand":"PCX","tier":"Base","year":2008,"price":0,"specLine":"ATX · CPU · PCIe","modelKey":"cables","iconKey":"cables"}
+  ]
+}

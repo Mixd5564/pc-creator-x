@@ -6,6 +6,7 @@ using A=UnityEngine.TextAnchor;
 public partial class PCGame
 {
     Vector3 eye;
+    Transform objective;
     Vector2 movement,velocity;
     float yaw,pitch,stride;
     int sensitivity=1,closest=-1;
@@ -55,6 +56,8 @@ public partial class PCGame
         MovePlayer(axes,Mathf.Min(.075f,dt));
         cam.transform.SetPositionAndRotation(eye+Vector3.up*(Mathf.Sin(stride*2)*velocity.magnitude*.063f),Quaternion.Euler(pitch,yaw,0));
         if(page!=Page.Room)return;
+        objective.position=Garage.Stations[Garage.Goal(game)]+new Vector3(0,6.9f+.18f*Mathf.Sin(Time.unscaledTime*2.7f),-.8f);
+        objective.rotation=cam.transform.rotation;
         hintTime=Mathf.Max(0,hintTime-dt);
         swipeHint.alpha=Mathf.Clamp01(hintTime/.35f);
         int target=-1;
@@ -93,7 +96,8 @@ public partial class PCGame
     }
     void OnApplicationFocus(bool focus){
         if(focus||rig==null)return;
-        movement=velocity=Vector2.zero;drag=false;
+        movement=velocity=Vector2.zero;applying=false;
+        if(assemblyTouch)assemblyTouch.Release();
         if(stick)stick.Release();
         if(look)look.Release();
     }
@@ -104,12 +108,16 @@ public partial class PCGame
         ActionIcon("Пауза",Symbol.Pause,L,Y+25,68,()=>Go(Page.Pause));
         Tile(L+80,Y+25,game.sandbox?242:352,68,ink,.91f);
         Icon(Symbol.House,L+99,Y+43,31,accentText);
-        Txt(game.sandbox?"Песочница":Workshop.Rooms[game.room]+"   /   День "+game.day,L+145,Y+27,game.sandbox?168:273,64,22,white,1);
+        Txt(game.sandbox?"Песочница":Workshop.Rooms[game.room]+"   /   "+game.Calendar,L+145,Y+27,game.sandbox?168:273,64,22,white,1);
         if(!game.sandbox){
             var funds=Btn("",R-231,Y+25,231,68,()=>Visit(2));funds.name="Финансы";
             Icon(Symbol.Wallet,21,19,30,blue,funds.transform);
             Txt(Money(game.balance),64,0,141,68,25,blue,1,A.MiddleRight,funds.transform);
         }
+        float start=L+446,width=R-start-245;
+        Tile(start,Y+25,width,68,ink,.91f);
+        Icon(Symbol.Target,start+14,Y+44,30,accentText);
+        Txt(Garage.Objective(game),start+56,Y+26,width-65,66,21,white,1);
         var shortcut=Btn("",L,Y+111,313,72,()=>Visit(1));
         shortcut.name=game.job>=0?"К верстаку":"Открыть заказы";
         Icon(game.job>=0?Symbol.Chip:Symbol.Board,18,21,30,accentText,shortcut.transform);

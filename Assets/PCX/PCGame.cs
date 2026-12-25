@@ -9,60 +9,57 @@ using A=UnityEngine.TextAnchor;
 
 public partial class PCGame : MonoBehaviour
 {
-    enum Page {Menu,Options,Help,Orders,Finance,Bench,Receipt,Room,Pause}
+    enum Page {Menu,Options,Help,Orders,Finance,Bench,Receipt,Room,Pause,Create,Monitor}
     Page page,financeFrom;
     Workshop career,free,game;
-    bool manual,sound,busy,pending,pro,drag,verified;
+    bool sound,busy,pending,pro;
+    readonly Haptics vibration=new Haptics();
     int width,height,profit,finished,paid,charges,expense;
-    Vector2 last;
     string notice="";
     Rig rig;
     Camera cam;
-    AudioSource source;
-    readonly Dictionary<int,AudioClip> tones=new Dictionary<int,AudioClip>();
-    RectTransform marker;
-    Text state;
     Image bar;
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot(){
         if(SceneManager.GetActiveScene().name=="Workshop")new GameObject("PC Creator X").AddComponent<PCGame>().Init();
     }
     static Workshop Load(string key){
-        try{return JsonUtility.FromJson<Workshop>(PlayerPrefs.GetString(key,""))??new Workshop();}
+        try{
+            var saved=JsonUtility.FromJson<Workshop>(PlayerPrefs.GetString(key,""))??new Workshop();
+            if(saved.startYear<Workshop.FirstYear)saved.startYear=Workshop.FirstYear;
+            if(saved.job==0&&saved.step>=3&&saved.paste==0)saved.paste=.78f;
+            saved.RestoreOS();
+            if(saved.Cleaning&&saved.dust?.Length!=Workshop.Zones)saved.StartDust(saved.step);
+            return saved;
+        }
         catch(ArgumentException){return new Workshop();}
     }
     void Init(){
         Application.targetFrameRate=60;
-        cam=Camera.main;
-        source=gameObject.AddComponent<AudioSource>();
-        sound=PlayerPrefs.GetInt("sound",1)>0;manual=PlayerPrefs.GetInt("manual",1)>0;
+        cam=Camera.main;InitGraphics();
+        fx=new SoundFX(gameObject);
+        vibration.Load();
+        sound=PlayerPrefs.GetInt("sound",1)>0;
+        difficulty=(AssemblyDifficulty)Mathf.Clamp(PlayerPrefs.GetInt("difficulty",PlayerPrefs.GetInt("manual",1)),0,2);
         career=Load("career1");free=Load("free1");free.sandbox=true;
+        progress=new CareerProgress();progress.Record(career);
+        career.SetDifficulty(difficulty);free.SetDifficulty(difficulty);
         sensitivity=Mathf.Clamp(PlayerPrefs.GetInt("speed",1),0,2);
-        rig=new Rig(cam);InitUI();Go(Page.Menu);
+        rig=new Rig(cam);objective=Garage.CreateMarker(transform);InitUI();Go(Page.Menu);
     }
     void Save(){
         if(!Application.isPlaying)return;
 #if UNITY_EDITOR
         if(Application.isBatchMode)return;
 #endif
+        vibration.Save();
         PlayerPrefs.SetString("career1",JsonUtility.ToJson(career));
         PlayerPrefs.SetString("free1",JsonUtility.ToJson(free));
-        PlayerPrefs.SetInt("sound",sound?1:0);PlayerPrefs.SetInt("manual",manual?1:0);
+        PlayerPrefs.SetInt("sound",sound?1:0);PlayerPrefs.SetInt("difficulty",(int)difficulty);
+        progress.Record(career);progress.Save();
         PlayerPrefs.SetInt("theme",theme);PlayerPrefs.SetInt("speed",sensitivity);
+        PlayerPrefs.SetInt("graphics",graphicsLevel);PlayerPrefs.SetInt("fps",showFps?1:0);
         PlayerPrefs.Save();
-    }
-    void Beep(int freq,float length=.13f){
-        if(!sound||!Application.isPlaying)return;
-        if(!tones.TryGetValue(freq,out var clip)){
-            int n=(int)(24000*length);
-            var samples=new float[n];
-            for(int i=0;i<n;i++){
-                float t=i/24000f;
-                samples[i]=.21f*Mathf.Min(1,t*900)*Mathf.Exp(-4*t/length)*(Mathf.Sin(6.283f*freq*t)+.26f*Mathf.Sin(9.42f*freq*t));
-            }
-            clip=AudioClip.Create("Click",n,1,24000,false);clip.SetData(samples,0);tones[freq]=clip;
-        }
-        source.PlayOneShot(clip);
     }
     void Play(bool sandbox){
         game=sandbox?free:career;
@@ -71,8 +68,8 @@ public partial class PCGame : MonoBehaviour
     }
     void Go(Page p){
         bool switchView=(page==Page.Room||p==Page.Room||page==Page.Menu||p==Page.Menu)&&page!=p;
-        movement=velocity=Vector2.zero;confirmCancel=false;
-        pending=verified=drag=false;notice="";page=p;rig.zoom=1;rig.angle=p==Page.Bench?13:44;
+        movement=velocity=Vector2.zero;confirmCancel=false;startOpen=minimized=false;
+        inspected=-1;pending=false;notice="";page=p;rig.ResetCamera(p==Page.Bench);orderOpen=false;
         Draw();
         if(switchView&&!Application.isBatchMode){
             var shade=Panel(0,0,W,H,0x080a11,.8f);
@@ -82,9 +79,11 @@ public partial class PCGame : MonoBehaviour
     }
     void Back(){
         if(busy)return;
-        if(page==Page.Bench&&pending&&!confirmCancel){pending=false;Draw();return;}
+        if(page==Page.Monitor&&startOpen){startOpen=false;Draw();return;}
+        if(page==Page.Bench&&pending&&!confirmCancel){pending=false;notice="";Draw();return;}
         if(confirmCancel){confirmCancel=false;Draw();return;}
         switch(page){
+            case Page.Monitor:Go(Page.Bench);break;
             case Page.Menu:Application.Quit();break;
             case Page.Options:Go(settingsOrigin);break;
             case Page.Room:Go(Page.Pause);break;
@@ -93,200 +92,220 @@ public partial class PCGame : MonoBehaviour
             default:Go(Page.Menu);break;
         }
     }
-    float Center => page==Page.Menu||page==Page.Receipt?.70f:page==Page.Bench?((R-477+L)*.5f/W):.5f;
+    float Center=>page==Page.Menu?.7f:page==Page.Bench?(L+R)*.5f/W:.5f;
     void Draw(){
         movement=Vector2.zero;
-        width=Screen.width;height=Screen.height;marker=null;state=null;bar=null;
+        width=Screen.width;height=Screen.height;bar=null;StopSpray();SyncAudio();
+        applying=false;assemblyTouch=null;
         Layout();
         bool walking=page==Page.Room||page==Page.Pause;
         rig.EnterGarage(walking);
-        rig.running=page!=Page.Bench||verified;
-        if(walking&&game.job>=0){
-            ShowOrder();
-            rig.running=game.Ready||game.job==2||game.job==3;
-        }else if(page!=Page.Bench)rig.Show(9);
-        rig.Tick(Center,page==Page.Menu,walking);
+        objective.gameObject.SetActive(page==Page.Room);
+        bool atPC=(walking||page==Page.Bench||page==Page.Monitor)&&game!=null&&game.job>=0;
+        rig.running=!atPC||game.os.Powered;
+        rig.Monitor(atPC?game.os:null,page==Page.Bench&&!game.Cleaning&&(game.Ready||game.Service),atPC&&game.os.Powered?Wallpaper:null);
+        if(atPC)ShowOrder();else rig.Show(9);
+        if(atPC&&game.Cleaning)rig.DisplayDust(game);
         switch(page){
             case Page.Room:Room();WalkFrame(0);break;
             case Page.Pause:WalkFrame(0);Pause();break;
             case Page.Menu:Menu();break;
+            case Page.Create:CareerSetup();break;
             case Page.Options:Options();break;
             case Page.Help:Help();break;
             case Page.Orders:Orders();break;
             case Page.Finance:Finance();break;
             case Page.Bench:Bench();break;
+            case Page.Monitor:MonitorUI();break;
             case Page.Receipt:Receipt();break;
         }
-        PositionMarker();
+        FpsOverlay();
+        bool bench=page==Page.Bench&&!confirmCancel;
+        rig.benchView=page==Page.Bench;
+        rig.Controls(atPC?game:null,bench,pending,notice!="");
+        rig.Tick(Center,page==Page.Menu,walking);
     }
     void Update(){
         if(rig==null)return;
+        MeasureFps();
         if((width!=Screen.width||height!=Screen.height)&&!busy)Draw();
         if(Keyboard.current!=null&&Keyboard.current.escapeKey.wasPressedThisFrame)Back();
         if(page==Page.Pause)return;
+        if(game?.os!=null&&game.os.Busy)AdvanceOS(Time.unscaledDeltaTime);
         if(page==Page.Room){
             rig.Tick(Center,false,true);WalkFrame(Time.unscaledDeltaTime);return;
         }
-        var pointer=Pointer.current;
-        if(page==Page.Bench&&pointer!=null&&!busy&&!confirmCancel){
-            var pos=pointer.position.ReadValue();
-            if(pointer.press.wasPressedThisFrame){
-                drag=pos.x<(R-477)*S&&pos.y>S*(H-Y-615)&&pos.y<height-S*(Y+95);last=pos;
-            }
-            if(drag&&pointer.press.isPressed){
-                rig.angle=Mathf.Clamp(rig.angle-(pos.x-last.x)*.18f/S,-43,59);
-                last=pos;
-            }else drag=false;
+        if(page==Page.Bench&&!busy&&!confirmCancel){
+            rig.MoveCamera(Time.unscaledDeltaTime);
+            ApplyPaste(Time.unscaledDeltaTime);
+            if(airGesture)Spray(Time.unscaledDeltaTime);
         }
         rig.Tick(Center,page==Page.Menu);
-        PositionMarker();
-    }
-    void PositionMarker(){
-        if(!marker)return;
-        Vector3 p=cam.WorldToScreenPoint(rig.Target(game.job==1?game.step:game.Part,game.job==1));
-        marker.anchoredPosition=new Vector2(Mathf.Clamp(p.x/S,L+42,R-526)-39,Mathf.Clamp(p.y/S,H-Y-569,H-Y-143)-H+39);
-        marker.localScale=Vector3.one*(1+Mathf.Sin(Time.time*5)*.032f);
     }
     static string Money(int sum)=>sum<0?"−$"+(-sum):"$"+sum;
     void Orders(){
         Heading("Заказы");
-        Txt("Выберите работу",L,Y+104,520,54,23,muted,1);
-        Txt("До конца дня    "+(3-game.done%3)+" из 3",R-406,Y+105,406,50,21,muted,1,A.MiddleRight);
-        string[] desc={"Собрать системный блок и проверить запуск","Продуть три участка корпуса","Установить драйверы и редактор фотографий","Просканировать систему и удалить угрозы","Поставить новую карту и проверить запуск"};
+        Txt("Доступные заявки",L,Y+101,510,53,24,white,1);
+        Txt("До конца дня    "+(3-game.done%3)+" из 3",R-406,Y+101,406,53,20,muted,1,A.MiddleRight);
+        string[] desc={game.Premium?"Игровой ПК  •  RAM и GPU Pro":"Собрать компьютер и установить WinOS",
+            "Продуть комплектующие баллончиком","Браузер, офис и драйвер GPU","Проверить и очистить систему",
+            game.Premium?"Установить "+PartCatalog.Get(6,true).Title:"Сменить карту и проверить запуск"};
         Symbol[] marks={Symbol.Chip,Symbol.Dust,Symbol.Download,Symbol.Shield,Symbol.Gpu};
-        if(game.Premium){desc[0]="Игровой ПК с RTX 4080 и 32 ГБ памяти";desc[4]="Установить RTX 4080 и проверить ПК";}
+        int[] tones={0x2585c6,0x098575,0x795bce,0xbd4764,0xb96b20};
+        string[] requirements={"POST  +  USB","Пыль ≥ 95%","3 программы","ShieldScan","POST"};
         for(int i=0;i<5;i++){
-            int id=i;float y=Y+165+i*86;
-            var order=Btn("",L,y,R-L,78,()=>{game.StartJob(id);Save();Go(Page.Bench);});
+            int id=i;float y=Y+161+i*89;
+            var order=Btn("",L,y,R-L,80,()=>{game.StartJob(id);Save();Go(Page.Bench);});
             order.name="Принять "+i;var t=order.transform;
             order.GetComponent<Image>().color=C(dark);
-            Tile(14,11,56,56,accentText,.1f,t,12);
-            Icon(marks[i],26,23,32,accentText,t);
-            Txt(Workshop.Jobs[i],90,0,292,78,24,white,1,A.MiddleLeft,t);
-            Txt(desc[i],396,0,R-L-699,78,20,muted,0,A.MiddleLeft,t);
-            Txt(Money(game.Fee(i)),R-L-300,0,118,78,25,blue,1,A.MiddleRight,t);
-            Tile(R-L-160,10,148,58,i==0?gold:mid,1,t,12);
-            Txt("Принять",R-L-160,10,148,58,21,i==0?onAccent:white,1,A.MiddleCenter,t);
+            Tile(14,11,58,58,tones[i],1,t,14);
+            Icon(marks[i],27,24,32,0xffffff,t);
+            Txt(Workshop.Jobs[i],94,6,490,37,23,white,1,A.MiddleLeft,t);
+            Txt(desc[i],94,41,R-L-663,31,18,muted,0,A.MiddleLeft,t);
+            float edge=R-L;
+            string requirement=game.TargetFor(i)>0?"Bench3D ≥ "+game.TargetFor(i):requirements[i];
+            Tile(edge-540,17,212,46,mid,1,t,12);
+            Txt(requirement,edge-535,17,202,46,19,white,1,A.MiddleCenter,t);
+            Txt(Money(game.Fee(i)),edge-318,0,124,80,26,blue,2,A.MiddleCenter,t);
+            Tile(edge-167,10,153,60,gold,1,t,13);
+            Txt("Взять",edge-167,10,153,60,22,onAccent,1,A.MiddleCenter,t);
         }
-        Txt("Расходы за день    "+Money(game.Daily),L,Y+612,560,71,22,muted,1);
-        Btn("Моя мастерская",R-329,Y+610,329,73,()=>{financeFrom=Page.Orders;Go(Page.Finance);});
+        Txt("Расходы за день    "+Money(game.Daily),L,Y+614,560,71,22,muted,1);
+        Btn("Моя мастерская",R-329,Y+614,329,69,()=>{financeFrom=Page.Orders;Go(Page.Finance);});
     }
     void Finance(){
         Heading("Моя мастерская");
-        string[] title={game.room==3?"Компания развита":Workshop.Rooms[game.room+1],"Сотрудники","Кредит"};
-        string[] value={game.room==3?"Максимум":Money(Workshop.Investment[game.room]),game.workers+" из "+game.room,Money(game.debt)};
-        string[] desc={game.room==3?"Вы открыли все помещения.":"Переезд добавит $90 к оплате каждого заказа. Аренда вырастет до "+Money(Workshop.Rent[game.room+1])+" в день.",
-            "Каждый мастер приносит +$35 за заказ. Зарплата составляет $45 в день.","Банк выдаёт $1000. До погашения долга вы платите $15 в день."};
-        string[] action={game.room==3?"Всё открыто":game.balance<Workshop.Investment[game.room]?"Не хватает средств":"Переехать",game.room==0?"Нужна мастерская":game.workers>=game.room?"Штат набран":"Нанять",game.debt>0?"Погасить $1000":"Взять $1000"};
-        bool[] available={game.room<3&&game.balance>=Workshop.Investment[game.room],game.workers<game.room,game.balance>=game.debt};
+        float w=R-L;
+        Tile(L,Y+119,w,164,dark);
+        Tile(L+19,Y+138,129,126,0x16465d);
+        Icon(Symbol.House,L+49,Y+155,69,0xb5e7ff);
+        for(int i=0;i<4;i++)Tile(L+35+i*26,Y+239,19,6,i<=game.room?0x72eac8:0x537282,1,null,3);
+        Txt("ПОМЕЩЕНИЕ   /   "+(game.room+1)+" ИЗ 4",L+170,Y+138,343,34,17,accentText,1);
+        Txt(Workshop.Rooms[game.room],L+170,Y+174,340,51,30,white,2);
+        Txt("Выполнено заказов   "+game.done,L+170,Y+226,323,35,19,muted,1);
+        string[] labels={"Баланс","Аренда","Сотрудники","Кредит"};
+        string[] values={Money(game.balance),Money(Workshop.Rent[game.room]),game.workers+" / "+game.room,Money(game.debt)};
+        for(int i=0;i<4;i++){
+            float stride=(w-504)/4,x=L+504+stride*i;
+            Panel(x,Y+154,1,93,line);
+            Txt(labels[i],x+4,Y+155,stride-8,43,19,muted,1,A.MiddleCenter);
+            Txt(values[i],x+4,Y+198,stride-8,52,27,i==0?blue:white,2,A.MiddleCenter);
+        }
+        bool max=game.room==3;
+        string[] titles={max?"Компания":Workshop.Rooms[game.room+1],"Команда","Банк"};
+        string[] sub={max?"Все помещения открыты":"Переезд за "+Money(Workshop.Investment[game.room]),
+            "Зарплаты   "+Money(game.Salary)+" в день",game.debt>0?"Долг   "+Money(game.debt):"Кредит до $1000"};
+        string[] details={max?"Достигнут максимальный уровень.":"Каждый заказ принесёт ещё $90. Аренда составит "+Money(Workshop.Rent[game.room+1])+" в день.",
+            "Каждый мастер приносит $35 за заказ и получает $45 в день.","Проценты по кредиту составляют $15 за игровой день."};
+        string[] action={max?"Всё открыто":game.balance<Workshop.Investment[game.room]?"Не хватает средств":"Переехать",
+            game.room==0?"Нужна мастерская":game.workers>=game.room?"Штат набран":"Нанять",game.debt>0?"Погасить $1000":"Взять $1000"};
+        bool[] available={!max&&game.balance>=Workshop.Investment[game.room],game.workers<game.room,game.balance>=game.debt};
         Symbol[] icons={Symbol.House,Symbol.User,Symbol.Bank};
-        Txt(Workshop.Rooms[game.room]+"    /    Выполнено заказов   "+game.done,L,Y+105,R-L,60,24,muted,1);
-        float w=(R-L-36)/3;
+        float widthCard=(w-36)/3;
         for(int i=0;i<3;i++){
-            int id=i;float x=L+i*(w+18);
-            Tile(x,Y+184,w,375,dark);
-            Icon(icons[i],x+24,Y+215,33,accentText);
-            Txt(title[i],x+74,Y+200,w-93,61,24,white,1);
-            Txt(value[i],x+24,Y+264,w-45,64,38,white,2);
-            Txt(desc[i],x+24,Y+341,w-48,114,21,muted,0,A.UpperLeft);
-            Btn(action[i],x+22,Y+467,w-44,70,()=>{
+            int id=i;float x=L+i*(widthCard+18);
+            Tile(x,Y+303,widthCard,310,dark);
+            Icon(icons[i],x+19,Y+326,34,accentText);
+            Txt(titles[i],x+67,Y+316,widthCard-86,53,24,white,1);
+            Txt(sub[i],x+20,Y+379,widthCard-40,41,21,blue,1);
+            Txt(details[i],x+20,Y+427,widthCard-40,89,19,muted,0,A.UpperLeft);
+            Btn(action[i],x+18,Y+529,widthCard-36,64,()=>{
                 if(id==0)game.Invest();else if(id==1)game.Hire();else game.Credit();
                 Save();Draw();
-            },i==0,available[i],22);
+            },i==0,available[i],21);
         }
-        Tile(L,Y+582,R-L,96,dark);
-        int[] costs={Workshop.Rent[game.room],game.Salary,game.debt>0?15:0,game.Daily};
-        string[] captions={"Аренда","Зарплаты","Проценты","Итого в день"};
-        for(int i=0;i<4;i++){
-            float x=L+26+(R-L)*i/4;
-            Txt(captions[i],x,Y+590,220,36,19,muted);
-            Txt(Money(costs[i]),x,Y+622,220,43,27,i==3?accentText:white,1);
-        }
+        Txt("Расходы за день    "+Money(game.Daily),L,Y+626,w,58,23,accentText,1,A.MiddleRight);
     }
     void Choose(bool high){
-        pro=high;
-        if(manual){pending=true;Draw();}else Apply();
+        inspected=-1;pro=high;
+        notice="";
+        if(game.Manual&&game.Part!=8){pending=true;Draw();}else Apply();
     }
     void Apply(){
-        if(!game.Fit(pro))return;
-        pending=verified=false;pro=false;Save();Beep(790);Draw();
+        bool pasteStep=game.job==0&&game.Part==2;
+        if(!game.Fit(pro)){notice=game.Problem(pro);Draw();return;}
+        if(!pasteStep)vibration.Pulse(25);
+        fx.Play(pasteStep?"paste":"slot_snap");Changed();
     }
     bool confirmCancel;
     void ShowOrder(){
         int j=game.job;
-        rig.Show(j==0?game.step:9,j==1?3-game.step:0,j==4&&game.step==0);
+        rig.Show(j==0?game.step:9,j==4&&game.step==0&&!game.originalGpu,game.choice);
     }
-    void Option(float x,float y,bool high){
-        string problem=game.Problem(high);
-        var b=Btn("",x,y,407,83,()=>Choose(high),false,problem=="");
-        b.name=high?"Деталь 2":"Деталь 1";
-        var t=b.transform;
-        var name=(high?Workshop.Pro:Workshop.Basic)[game.Part];
-        Txt(name,16,5,339,38,23,white,1,A.MiddleLeft,t);
-        if(problem=="")Icon(Symbol.Next,362,28,26,muted,t);
-        Txt(problem!=""?problem:game.sandbox||game.Cost(high)==0?"Установить":"Купить за "+Money(game.Cost(high)),16,41,370,34,19,problem!=""?accentText:blue,1,A.MiddleLeft,t);
-    }
+    bool orderOpen;
+    float guideWidth;
+    float ShelfTop=>Y+(rig.shelf?524:610);
     void Bench(){
-        int j=game.job;
-        Top("Верстак");
-        ShowOrder();
-        rig.running=verified||j==2||j==3;
-        float x=R-439;
-        Tile(x-24,Y+108,455,583,ink,1,null,23);
-        Txt(game.sandbox?"СВОБОДНАЯ СБОРКА":"ЗАКАЗ   /   "+Money(game.Fee(j)),x,Y+125,410,40,19,accentText,1);
-        Txt(Workshop.Jobs[j],x,Y+165,411,54,32,white,2);
-        for(int i=0;i<game.Steps;i++){
-            float w=411f/game.Steps; Panel(x+i*w,Y+236,w-5,6,i<game.step?blue:i==game.step?gold:line);
-        }
-        Txt(game.Ready?"Все этапы выполнены":"Этап "+(game.step+1)+" из "+game.Steps,x,Y+253,327,38,20,muted,1);
-        if(game.Ready){
-            state=Txt(verified?"Проверка пройдена":"Проверка запуска",x,Y+304,405,54,29,white,1);
-            Txt(verified?"Система работает стабильно.":"Убедитесь, что ПК загружается.",x,Y+358,406,54,22,muted);
-            Panel(x,Y+428,407,7,line);
-            bar=Panel(x,Y+428,verified?407:0,7,blue);
-            if(!verified)Btn("Включить ПК",x,Y+462,407,80,()=>StartCoroutine(TestRun()),true);
-            else if(!game.sandbox)Btn("Выдать клиенту",x,Y+462,407,80,Finish,true);
-            else Btn("Разобрать ПК",x,Y+462,407,80,()=>{confirmCancel=true;Draw();},true);
-        }else if(game.Hardware){
-            Txt(Workshop.Parts[game.Part],x,Y+302,410,55,28,white,1);
-            if(!pending){
-                Option(x,Y+369,false);
-                if(game.HasOption)Option(x,Y+461,true);
-            }else{
-                Txt((pro?Workshop.Pro:Workshop.Basic)[game.Part],x,Y+373,405,47,23,blue,1);
-                Txt("Нажмите на метку в корпусе",x,Y+424,405,51,22,muted);
-                Btn("Изменить выбор",x,Y+488,407,64,()=>{pending=false;Draw();});
-            }
-        }else if(j==1){
-            Txt("Удалите пыль",x,Y+306,406,56,29,white,1);
-            Txt("Нажмите на метку, чтобы продуть участок сжатым воздухом.",x,Y+366,407,104,23,muted);
-        }else{
-            bool scan=j==3&&game.step==0;
-            string action=j==2?"Установить":scan?"Сканировать":"Удалить угрозу";
-            Txt(j==2?Workshop.Software[game.step]:scan?"Проверка системы":Workshop.Threats[game.step-1],x,Y+300,410,64,26,white,1);
-            state=Txt(j==2?"Пакет готов к установке":scan?"Антивирус готов к работе":"Обнаружена угроза",x,Y+364,405,45,21,muted);
-            Panel(x,Y+428,407,7,line);bar=Panel(x,Y+428,0,7,blue);
-            Btn(action,x,Y+460,407,80,()=>StartCoroutine(TestRun()),true);
-        }
-        if(!confirmCancel&&(pending||j==1&&!game.Ready)){
-            var b=ActionIcon(j==1?"Продуть":"+",j==1?Symbol.Dust:Symbol.Plus,0,0,78,Apply,true);
-            b.GetComponent<Image>().sprite=disc;b.GetComponent<Image>().type=Image.Type.Simple;
-            marker=b.GetComponent<RectTransform>();
-        }
-        if(!game.sandbox){
-            int net=game.Fee(j)-game.spent-game.Upkeep;
-            Txt("Детали  "+Money(game.spent),x,Y+555,190,49,20,muted,1);
-            Txt("Прибыль  "+Money(net),x+174,Y+555,233,49,20,net<0?accentText:blue,1,A.MiddleRight);
-            Btn("Отменить заказ",x,Y+611,407,61,()=>{confirmCancel=true;Draw();},false,true,21);
-        }else Txt("Сборка без ограничений по цене",x,Y+585,410,64,21,muted);
-        ActionIcon("Ракурс",Symbol.Turn,L,Y+617,71,()=>{rig.angle=rig.angle>20?0:38;rig.zoom=1;Draw();});
-        ActionIcon("Масштаб",rig.zoom>1?Symbol.Minus:Symbol.Zoom,L+82,Y+617,71,()=>{rig.zoom=rig.zoom>1?1:1.16f;Draw();});
+        rig.shelf=game.Hardware&&!game.Ready&&game.action==AssemblyAction.Select;
+        float bottom=ShelfTop;
+        rig.viewCenter=(Y+76+bottom)/(2*H);
+        rig.viewSpan=(bottom-Y-76)/H;
+        if(!confirmCancel)BenchInput(bottom);
+        Panel(0,0,W,Y+76,ink,.98f);
+        ActionIcon("Назад",Symbol.Back,L,Y+9,57,Back);
+        Txt(Workshop.Jobs[game.job],L+74,Y+6,296,62,25,white,2);
         if(game.Hardware){
-            var undo=Btn("",L+164,Y+617,174,71,()=>{game.Undo();verified=pending=false;Save();Draw();},false,game.step>0);
-            undo.name="Снять";
-            Icon(Symbol.Undo,19,21,29,game.step>0?white:muted,undo.transform);
-            Txt("Снять",62,0,105,71,23,game.step>0?white:muted,1,A.MiddleLeft,undo.transform);
+            float width=(R-L-886)/game.Steps;
+            for(int i=0;i<game.Steps;i++)
+                Tile(L+372+i*width,Y+34,width-5,8,i<game.step?blue:i==game.step?gold:line,1,null,4);
+            Txt(Mathf.Min(game.Steps,game.step+1)+" / "+game.Steps,R-500,Y+8,78,60,21,muted,1);
+        }else Txt(game.Calendar,L+378,Y+6,200,62,21,muted,1);
+        if(!game.sandbox){
+            Icon(Symbol.Wallet,R-404,Y+24,28,blue);
+            Txt(Money(game.balance),R-362,Y+7,120,62,24,blue,1);
         }
+        var badge=Btn("",R-235,Y+10,235,55,()=>{orderOpen=!orderOpen;Draw();});
+        badge.name="Заказ";
+        Icon(Symbol.Board,13,13,28,accentText,badge.transform);
+        Txt(game.sandbox?"Песочница":"Заказ  "+Money(game.Fee(game.job)),50,0,144,55,20,white,1,A.MiddleLeft,badge.transform);
+        Icon(orderOpen?Symbol.Minus:Symbol.Plus,198,16,23,white,badge.transform);
+
+        string[] labels={"Спереди","Сзади","Крупно"};
+        Symbol[] symbols={Symbol.Cube,Symbol.Turn,Symbol.Zoom};
+        for(int i=0;i<3;i++){
+            int id=i;
+            var view=Btn("",L,Y+111+i*91,109,80,()=>{rig.QuickView(id);Draw();});
+            view.name=labels[i];
+            view.GetComponent<Image>().color=C(ink,.91f);
+            int tint=rig.preset==i?accentText:white;
+            Icon(symbols[i],39,10,31,tint,view.transform);
+            Txt(labels[i],2,44,105,30,17,tint,1,A.MiddleCenter,view.transform);
+        }
+        if(game.Hardware){
+            var undo=Btn("",L,bottom-89,109,69,()=>{game.Undo();Changed();},false,game.CanUndo);
+            undo.name="Снять";
+            Icon(Symbol.Undo,11,22,25,game.CanUndo?white:muted,undo.transform);
+            Txt("Снять",42,0,62,69,17,game.CanUndo?white:muted,1,A.MiddleLeft,undo.transform);
+        }
+        if(!game.Cleaning){
+            if(OS.Powered&&!orderOpen)RGBButton(R-211,bottom-155,211,false);
+            var power=Btn("",R-211,bottom-86,211,65,PowerMonitor,game.os.Powered);
+            power.name="Питание / Монитор";
+            Icon(Symbol.Power,15,17,31,game.os.Powered?onAccent:blue,power.transform);
+            Txt("Монитор",57,0,140,65,23,game.os.Powered?onAccent:white,1,A.MiddleLeft,power.transform);
+        }
+        Panel(0,bottom,W,H-bottom,ink,1);
+        Panel(0,bottom,W,2,line);
+        if(rig.shelf){
+            Txt(pending?"ВЫБРАНО":"ВЫБОР ДЕТАЛИ",L,bottom+23,224,32,17,accentText,1);
+            Txt(Workshop.Parts[game.Part],L,bottom+57,221,77,26,white,2);
+            Txt(game.sandbox?"Без ограничений":"Потрачено  "+Money(game.spent),L,bottom+134,224,37,18,muted,1);
+            PartOptions(bottom);
+        }else Guide(bottom);
+        if(notice!=""||game.Hot){
+            Tile(W/2-235,Y+85,470,52,0x752d2c);
+            Txt(notice!=""?notice:"Риск перегрева! Проверьте пасту.",W/2-227,Y+85,454,52,20,0xffffff,1,A.MiddleCenter);
+        }
+        if(orderOpen){
+            float x=R-321,y=Y+87;
+            Tile(x,y,321,312,ink,1).raycastTarget=true;
+            Checklist(x+19,y+10,291,39);
+            Panel(x+17,y+173,287,1,line);
+            int net=game.Fee(game.job)-game.spent-game.Upkeep;
+            Txt(game.sandbox?"Свободная сборка":"Прибыль   "+Money(net),x+19,y+182,282,48,22,net<0?accentText:blue,1);
+            Btn(game.sandbox?"Разобрать ПК":"Отменить заказ",x+15,y+238,291,58,()=>{orderOpen=false;confirmCancel=true;Draw();},false,true,20);
+        }
+        if(game.Hardware&&inspected>=0&&!confirmCancel)InstalledInfo();
         if(confirmCancel){
             Panel(0,0,W,H,0x040608,.72f).raycastTarget=true;
             float left=W/2-302;
@@ -300,41 +319,62 @@ public partial class PCGame : MonoBehaviour
             });
         }
     }
-    IEnumerator TestRun(){
-        busy=true;rig.running=true;Beep(282,.34f);
-        float t=0;
-        while(t<1){
-            t=Mathf.Min(1,t+Time.unscaledDeltaTime*.69f);
-            state.text=(game.Ready?"Загрузка":game.job==2?"Установка":"Проверка")+"   "+(int)(100*t)+"%";
-            bar.rectTransform.sizeDelta=new Vector2(407*t,7);
-            yield return null;
+    void Guide(float y){
+        bool dust=game.Cleaning,pasteStep=game.action==AssemblyAction.Paste;
+        bool disassemble=game.sandbox&&OS.installed&&OS.postPassed;
+        guideWidth=R-L-315;
+        string hint=game.action!=AssemblyAction.Select?Instruction():
+            game.CanDeliver?"Все требования выполнены":dust?"Ведите по пыли, удерживая палец":
+            game.Service?game.job==2?"Установите программы по заказу":"Проверьте систему в ShieldScan":
+            !OS.postPassed?"Включите монитор для проверки POST":!OS.installed?"Установите WinOS с флешки":
+            game.targetScore>0&&!game.PassedBench?"Запустите Bench3D  •  Цель "+game.targetScore+" pts":"Проверка завершена";
+        Icon(dust?Symbol.Dust:game.CanDeliver?Symbol.Check:game.Screwing?Symbol.Tools:Symbol.Chip,L,y+23,37,blue);
+        Txt(hint,L+52,y+5,guideWidth-54,70,23,white,1);
+        Panel(L,y+83,guideWidth,8,line);
+        float fraction=game.Screwing?game.ScrewProgress/(float)game.ScrewCount:game.Wiring?(game.wire*2+(game.portSelected?1:0))/6f:
+            pasteStep?0:(float)game.CompletedSteps/game.Steps;
+        bar=Panel(L,y+83,guideWidth*fraction,8,blue);
+        if(dust){
+            dustLabel=Txt("",L+guideWidth-218,y+12,218,58,21,blue,1,A.MiddleRight);
+            UpdateDustBar();
         }
-        busy=false;
-        if(game.Ready){verified=true;Draw();}else Apply();
-        Beep(960,.21f);
+        if(game.CanDeliver)Btn("Выдать клиенту",R-282,y+19,282,72,Finish,true,true,23);
+        else if(disassemble)Btn("Начать разборку",R-282,y+19,282,72,()=>{game.Undo();Changed();},false,true,21);
+        else if(pasteStep)pasteLabel=Txt("0%   /   Оптимум 60–95%",R-294,y+13,294,74,20,blue,1,A.MiddleRight);
+        else Txt(dust?"Баллончик сжатого воздуха":game.Service||game.Ready?"Питание / Монитор":"Коснитесь метки",
+            R-286,y+13,286,74,20,muted,1,A.MiddleRight);
     }
+    readonly List<string> receiptItems=new List<string>();
     void Finish(){
-        if(!verified||game.sandbox||!game.Ready)return;
+        if(!game.CanDeliver)return;
+        receiptItems.Clear();
+        Requirements((label,done)=>{if(done)receiptItems.Add(label);});
         finished=game.job;paid=game.Fee(finished);expense=game.spent;charges=game.Upkeep;
-        profit=game.Complete();Save();Beep(1120,.35f);Go(Page.Receipt);
+        profit=game.Complete();progress.Record(game);Save();vibration.Pulse(40);fx.Play("order_done");Go(Page.Receipt);
     }
     void Receipt(){
-        Fade(W*.7f);
-        float x=L+40;
-        Circle(x,Y+77,52,blue,.15f);
-        Icon(Symbol.Check,x+10,Y+87,32,blue);
-        Txt("ЗАКАЗ ВЫПОЛНЕН",x+71,Y+76,420,53,22,blue,1);
-        Txt(Workshop.Jobs[finished],x,Y+148,544,63,41,white,2);
-        Txt((profit>=0?"+":"")+Money(profit),x,Y+218,516,91,66,profit<0?accentText:blue,2);
-        string[] labels={"Оплата клиента","Комплектующие","Расходы за день"};
-        int[] values={paid,-expense,-charges};
-        for(int i=0;i<3;i++){
-            float y=Y+329+i*54;
-            Panel(x,y,477,1,line);
-            Txt(labels[i],x,y,304,54,23,muted);
-            Txt(Money(values[i]),x+311,y,166,54,23,white,1,A.MiddleRight);
+        Panel(0,0,W,H,0x060b13,.77f).raycastTarget=true;
+        float x=W/2-388,y=Y+44;
+        Tile(x,y,776,632,dark,1,null,26).name="Чек заказа";
+        Circle(x+31,y+29,59,blue,.17f);
+        Icon(Symbol.Check,x+45,y+43,31,blue);
+        Txt("ЗАКАЗ ВЫПОЛНЕН",x+109,y+19,475,36,17,blue,1);
+        Txt(Workshop.Jobs[finished],x+109,y+53,546,51,30,white,2);
+        Txt("№ "+game.done,x+601,y+30,140,47,22,muted,1,A.MiddleRight);
+        for(int i=0;i<receiptItems.Count;i++){
+            float a=x+33+i%2*358,b=y+124+i/2*42;
+            Icon(Symbol.Check,a,b+7,23,blue);
+            Txt(receiptItems[i],a+34,b,315,38,20,white,1);
         }
-        Btn("К заказам",x,Y+527,477,76,()=>Go(Page.Orders),true,true,26);
-        Btn("В мастерскую",x,Y+615,477,65,()=>Go(Page.Room),false,true,22);
+        string[] labels={"Оплата клиента","Расходы на детали","Расходы за день","Чистая прибыль","Итоговый баланс"};
+        int[] values={paid,-expense,-charges,profit,game.balance};
+        for(int i=0;i<5;i++){
+            float b=y+223+i*57;
+            if(i==0||i==3)Panel(x+33,b,710,1,line);
+            int color=i==3?(profit<0?accentText:blue):white;
+            Txt(labels[i],x+33,b,424,57,i>=3?24:21,i>=3?white:muted,1);
+            Txt((i==3&&profit>=0?"+":"")+Money(values[i]),x+464,b,276,57,i>=3?28:23,color,2,A.MiddleRight);
+        }
+        Btn("Продолжить",x+32,y+536,712,68,()=>Go(Page.Orders),true,true,24);
     }
 }
