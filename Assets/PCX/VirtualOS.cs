@@ -3,16 +3,34 @@ using UnityEngine;
 
 public enum RGBMode { Cyan, Orange, Purple, White, Rainbow, Off }
 
-public enum OSPage { Off, Post, Bios, NoBoot, Desktop, Setup, Shield, Bench, Properties, Trash }
-public enum OSOperation { Idle, Install, Program, Scan, Benchmark }
+public enum OSPage { Off, Post, Bios, NoBoot, Desktop, Setup, Shield, Bench, Properties, Trash, Personalize, Tune, Crash, Mail, Business, Store, Market }
+public enum OSOperation { Idle, Install, Program, Scan, Benchmark, Reboot }
 
 [Serializable]
-public sealed class VirtualOS
+public sealed partial class VirtualOS
 {
     public static readonly string[] Programs={"Браузер","Офис","Драйвер GPU","Антивирус","Видеоредактор"};
     public static readonly string[] Threats={"Троян   /   Dropper","Майнер   /   CoinTask","Рекламный модуль   /   AdPush"};
+    [NonSerialized] public bool personal;
     public bool initialized,installed,postPassed,xmp,usb,usbFirst,scanned,infected,overheated;
-    public int apps,score;
+    public int apps,score,wallpaper;
+    public bool emptied,cleanupPassed;
+    public bool VerifyCleanup(){
+        if(!AllConnected||!postPassed||page!=OSPage.Trash||Busy||JunkMB!=0)return false;
+        cleanupPassed=true;return true;
+    }
+    public static readonly int[] JunkSizes={48,116,24};
+    public int JunkMB=>emptied?0:JunkSizes[0]+JunkSizes[1]+JunkSizes[2];
+    public bool EmptyTrash(){
+        if(page!=OSPage.Trash||Busy||emptied)return false;
+        emptied=true;
+        return true;
+    }
+    public bool SetWallpaper(int id){
+        if(page!=OSPage.Personalize||id<0||id>3)return false;
+        wallpaper=id;
+        return true;
+    }
     public RGBMode rgbMode;
     public void CycleRGB()=>rgbMode=rgbMode==RGBMode.Off?RGBMode.Cyan:rgbMode+1;
     public static Color LightColor(RGBMode mode,float seconds)=>mode switch {
@@ -30,6 +48,7 @@ public sealed class VirtualOS
     [NonSerialized] public string fault;
     [NonSerialized] int program;
     public int Installing=>operation==OSOperation.Program?program:-1;
+    public bool Starting=>page==OSPage.Post&&postPassed;
     public bool Powered=>page!=OSPage.Off;
     public bool Busy=>operation!=OSOperation.Idle;
     public bool Has(int index)=>(apps&(1<<index))!=0;
@@ -54,14 +73,18 @@ public sealed class VirtualOS
     }
     public bool Power(Workshop w){
         Shutdown();
+        biosTime=0;
+        if(!Connected(0)){postPassed=false;fault="AC DISCONNECTED";return false;}
         fault=w.PostFault();
+        if(fault=="NO POWER"||fault=="MEM_ERR")w.Observe();
+        if(fault=="NO POWER"){postPassed=false;return false;}
         postPassed=fault=="";
         page=OSPage.Post;
         return postPassed;
     }
     public bool Bios(){
         if(!Powered||Busy||!postPassed)return false;
-        page=OSPage.Bios;
+        biosTime=0;progress=0;page=OSPage.Bios;
         return true;
     }
     public void SetXmp(bool enabled){
@@ -70,11 +93,12 @@ public sealed class VirtualOS
     }
     public bool Boot(){
         if(!postPassed||Busy||(page!=OSPage.Post&&page!=OSPage.Bios))return false;
-        page=installed&&!(usbFirst&&usb)?OSPage.Desktop:OSPage.NoBoot;
+        progress=0;page=installed&&!(usbFirst&&usb)?OSPage.Desktop:OSPage.NoBoot;
         return true;
     }
     public bool Open(OSPage app){
-        if(!installed||!Powered||!postPassed||Busy||page<OSPage.Desktop||app<OSPage.Desktop)return false;
+        if(app>=OSPage.Mail&&!personal)return false;
+        if(!installed||!Powered||!postPassed||Busy||page<OSPage.Desktop||app<OSPage.Desktop||app==OSPage.Crash)return false;
         page=app;progress=0;
         return true;
     }
@@ -105,18 +129,39 @@ public sealed class VirtualOS
         infected=false;
         return true;
     }
-    public int CpuTemp(Workshop w,float load=0)=>Mathf.RoundToInt((w.Hot?76:36)+(w.choice[1]?4:0)+load*(w.Hot?32:34));
-    public int GpuTemp(Workshop w,float load)=>Mathf.RoundToInt(33+load*(w.choice[6]?44:35));
     public int Rpm(Workshop w)=>w.Hot?2180:w.choice[5]?1120:1360;
-    public int Points(Workshop w)=>w.Selected(1).score+w.Selected(6).score+
-        Mathf.RoundToInt(w.Selected(3).score*(xmp?1.15f:1));
+    public int Points(Workshop w){
+        int baseScore=w.Selected(1).score+w.Selected(6).score+
+            Mathf.RoundToInt(w.Selected(3).score*(xmp?1.15f:1));
+        int stock=w.Dual?Mathf.RoundToInt(baseScore*1.12f):baseScore;
+        return Mathf.RoundToInt(stock*(1+.0044f*(cpuBoost+gpuBoost)));
+    }
     public int Fps(Workshop w,float t)=>Mathf.RoundToInt(Points(w)/78f*(.93f+.10f*Mathf.Sin(21*t)+.06f*Mathf.Cos(39*t))*
         (CpuTemp(w,t)>=95?.5f:1));
 
     public bool Advance(Workshop w,float seconds){
+        if(Starting){
+            progress=Mathf.Clamp01(progress+seconds/4);
+            return progress>=1&&Boot();
+        }
+        if(TimedBios(w)){
+            biosTime+=seconds;
+            return biosTime>=1.15f&&Crash(w,"THERMAL_SHUTDOWN");
+        }
         if(!Busy)return false;
+        if(Crashed){
+            progress=Mathf.Clamp01(progress+seconds/2.5f);
+            return progress>=1&&Reboot(w);
+        }
         float duration=operation==OSOperation.Program?1.25f:operation==OSOperation.Scan?2:3;
         progress=Mathf.Clamp01(progress+seconds/duration);
+        if(operation==OSOperation.Benchmark){
+            if(w.Failed(Breakdown.FaultyGPU)&&progress>=.72f)return Crash(w,"VIDEO_TDR_FAILURE");
+            if(w.Failed(Breakdown.OverheatCPU)){
+                if(progress>=.26f)return Crash(w,"THERMAL_SHUTDOWN");
+            }else if(Mathf.Max(CpuTemp(w,progress),GpuTemp(w,progress))>95)return Crash(w,"THERMAL_SHUTDOWN");
+            if(Unstable&&progress>=.72f)return Crash(w,"CLOCK_WATCHDOG_TIMEOUT");
+        }
         if(progress<1)return false;
         var completed=operation;
         operation=OSOperation.Idle;
@@ -128,8 +173,7 @@ public sealed class VirtualOS
             case OSOperation.Program:apps|=1<<program;break;
             case OSOperation.Scan:scanned=true;break;
             case OSOperation.Benchmark:
-                overheated=CpuTemp(w,1)>=100;
-                score=overheated?0:Points(w);
+                score=Points(w);
                 break;
         }
         return true;
@@ -146,18 +190,21 @@ public sealed class VirtualOS
 public partial class Workshop
 {
     public VirtualOS os;
-    public bool Service=>job==2||job==3;
+    public bool Cleanup=>job==6;
+    public bool Service=>job==2||job==3||Cleanup;
     public int TargetFor(int id)=>!Premium?0:id==0?7000:id==4?6600:0;
-    public int targetScore=>TargetFor(job);
-    public bool PassedBench=>targetScore==0||(!os.overheated&&os.score>=targetScore);
-    public bool CanDeliver=>job>=0&&!sandbox&&Ready&&(Cleaning||os.postPassed&&os.installed&&
-        PassedBench&&PostFault()==""&&!os.Busy);
+    public int targetScore=>localPC?0:TargetFor(job);
+    public bool PassedBench=>!os.overheated&&(Repair||resale?os.score>0:os.score>=targetScore);
+    public bool CanDeliver=>!resale&&CheckedPC;
     public void RestoreOS(){
         if(job<0||os!=null&&os.initialized)return;
         os=VirtualOS.ForJob(job,step);
         if(job==4)choice[7]=true;
     }
     public string PostFault(){
+        if(Working)return "CASE OPEN";
+        if(Failed(Breakdown.DeadPSU))return "NO POWER";
+        if(Failed(Breakdown.FaultyRAM))return "MEM_ERR";
         if(job==0){
             if(step<1)return "NO MB";
             if(step<2)return "NO CPU";
@@ -178,6 +225,7 @@ public partial class Workshop
         return "";
     }
     public string PostReason=>PostFault() switch {
+        "MEM_ERR"=>"DIMM "+(badStick==0?"A2":"B2")+"   /   Memory test failed",
         "NO MB"=>"Установите материнскую плату",
         "NO CPU"=>"Установите процессор",
         "CPU SOCKET"=>"Сокет процессора не подходит к плате",

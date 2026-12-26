@@ -4,7 +4,7 @@ using UnityEngine;
 public enum AssemblyDifficulty { Arcade, Standard, Realistic }
 public enum AssemblyAction {
     Select, UnscrewGlass, RemoveGlass, Tighten, OpenLatch, CloseLatch, Paste,
-    Connect, InstallGlass, SecureGlass, Loosen, ReleaseCpu, Disconnect
+    Connect, InstallGlass, SecureGlass, Loosen, ReleaseCpu, Disconnect, Detach, Replace, UnlockRam, LockRam
 }
 
 public partial class Workshop
@@ -22,10 +22,24 @@ public partial class Workshop
     public int screwMask,wire,fastenerPart;
     public bool portSelected,removing,originalGpu;
     public float paste;
+    public static readonly string[] Sleeves={"Чёрный","Белый","Красный","Бирюзовый"};
+    public int cableColor;
+    [SerializeField] int sticks;
+    // A missing count represents the original two-stick kit.
+    public int RamCount=>sticks==1||sticks==4?sticks:2;
+    public bool Dual=>RamCount>=2;
+    public string Channel=>Dual?"Двухканал":"Одноканал";
+    public string RamSpec(bool high)=>RamCount+" × "+(high?16:8)+" ГБ · DDR5";
+    public string RamTitle(bool high)=>RamCount*(high?16:8)+" ГБ"+(high?" RGB":"");
+    public string RamInfo=>localPC&&Personal.Original(3)?"2 × 2 ГБ DDR2 · Двухканал":RamCount+" × "+(choice[3]?16:8)+" ГБ · "+Channel;
+    public void CycleCable()=>cableColor=(cableColor+1)%Sleeves.Length;
+    public void CycleRam(){
+        if(job==0&&step==3&&action==AssemblyAction.Select)sticks=RamCount==1?2:RamCount==2?4:1;
+    }
     public bool Real=>difficulty==AssemblyDifficulty.Realistic;
     public bool Manual=>difficulty!=AssemblyDifficulty.Arcade;
-    public bool Hot=>Real&&(paste<.4f||paste>.98f)&&job==0&&step>=3;
-    public bool GlassOn=>action==AssemblyAction.UnscrewGlass||action==AssemblyAction.RemoveGlass||
+    public bool Hot=>Failed(Breakdown.OverheatCPU)||Real&&(paste<.4f||paste>.98f)&&job==0&&step>=3;
+    public bool GlassOn=>Repair&&!Working||action==AssemblyAction.UnscrewGlass||action==AssemblyAction.RemoveGlass||
         action==AssemblyAction.SecureGlass||(Cleaning?sealedCase:Ready);
     public bool LatchOpen=>job==0&&Real&&(action==AssemblyAction.CloseLatch||
         (step==1&&action==AssemblyAction.Select));
@@ -50,6 +64,7 @@ public partial class Workshop
         if(difficulty==mode)return;
         difficulty=mode;
         // Rebuild pending gestures at the last paid component boundary.
+        if(Working){ResetAssembly();removed=false;paste=Failed(Breakdown.OverheatCPU)?.1f:.78f;}
         if(Hardware){os.HardwareChanged();ResetAssembly();}
         if(Cleaning)ResetDustPanel();
     }
@@ -87,7 +102,12 @@ public partial class Workshop
         else NextAction();
     }
     public bool FinishPaste(float amount){
-        if(action!=AssemblyAction.Paste||amount<=0||Cost(false)>balance)return false;
+        if(action!=AssemblyAction.Paste||amount<=0)return false;
+        if(Repair){
+            paste=Mathf.Clamp01(amount);action=AssemblyAction.Replace;
+            return true;
+        }
+        if(Problem(false)!="")return false;
         paste=Mathf.Clamp01(amount);
         action=AssemblyAction.Select;
         return Fit();
@@ -102,6 +122,7 @@ public partial class Workshop
             portSelected=!portSelected;
             if(portSelected)return true;
         }else if(index!=0)return false;
+        if(Repair)return RepairAction();
         if(os.Powered)os.HardwareChanged();
         switch(action){
             case AssemblyAction.UnscrewGlass:action=AssemblyAction.RemoveGlass;break;
@@ -159,9 +180,10 @@ public partial class Workshop
     }
     void RemovePaidPart(){
         step--;
-        if(job==0&&step==4)os=VirtualOS.ForJob(0,0);
+        if(job==0&&step==4){int wires=os.unplugged;os=VirtualOS.ForJob(0,0);os.unplugged=wires;}
         int price=Cost(choice[Part]);
-        balance+=price;spent-=price;
+        if(resale)MoveStock(Part,choice[Part],1);
+        else {balance+=price;spent-=price;}
         choice[Part]=false;
         removing=false;
         if(step<3)paste=0;

@@ -36,7 +36,7 @@ public partial class PCGame : MonoBehaviour
         for(int i=0;i<128;i++)gradient.SetPixel(i,0,C(ink,1-Mathf.SmoothStep(0,1,(i-52)/75f)));
         gradient.Apply();gradient.wrapMode=TextureWrapMode.Clamp;
     }
-    Font plain,bold,heavy;
+    Font plain,bold,heavy,desktopFont;
     Canvas canvas;
     RectTransform host;
     float W,H,S,L,R,Y;
@@ -44,6 +44,7 @@ public partial class PCGame : MonoBehaviour
     static Color C(int rgb,float alpha=1) => new Color32((byte)(rgb>>16),(byte)(rgb>>8),(byte)rgb,(byte)(255*alpha));
     void InitUI(){
         plain=Resources.Load<Font>("Exo500");bold=Resources.Load<Font>("Exo700");heavy=Resources.Load<Font>("Exo900");
+        desktopFont=Font.CreateDynamicFontFromOSFont(new[]{"Segoe UI","Roboto","Arial","sans-serif"},20);
         canvas=new GameObject("PCX",typeof(Canvas),typeof(GraphicRaycaster)).GetComponent<Canvas>();
         canvas.renderMode=RenderMode.ScreenSpaceOverlay;
         if(!EventSystem.current)new GameObject("Controls",typeof(EventSystem),typeof(InputSystemUIInputModule));
@@ -80,6 +81,10 @@ public partial class PCGame : MonoBehaviour
     Text Txt(string str,float x,float y,float w,float h,int size,int color=-1,int weight=0,A align=A.MiddleLeft,Transform parent=null){
         var t=Element("Label",x,y,w,h,parent).gameObject.AddComponent<Text>();
         t.font=weight==0?plain:weight==1?bold:heavy;
+        if(page==Page.Monitor&&desktopFont&&OS.page>=OSPage.Desktop){
+            t.font=desktopFont;
+            t.fontStyle=weight>1?FontStyle.Bold:FontStyle.Normal;
+        }
         t.fontSize=size;t.alignment=align;t.color=C(color<0?white:color);t.text=str;
         t.supportRichText=false;t.raycastTarget=false;
         t.resizeTextForBestFit=true;t.resizeTextMinSize=Mathf.Min(17,size);t.resizeTextMaxSize=size;
@@ -90,8 +95,33 @@ public partial class PCGame : MonoBehaviour
         image.texture=icon;image.raycastTarget=false;
         return image;
     }
+    readonly System.Collections.Generic.Dictionary<string,Sprite> kit=new();
+    Sprite UiSprite(string id){
+        if(!kit.TryGetValue(id,out var sprite))kit[id]=sprite=Resources.Load<Sprite>("UI/"+id);
+        return sprite;
+    }
+    Image Skin(Image image,string id,int tint=0xffffff,float opacity=1){
+        image.sprite=UiSprite(id);
+        image.type=image.sprite.border==Vector4.zero?Image.Type.Simple:Image.Type.Sliced;
+        image.pixelsPerUnitMultiplier=1;
+        image.color=C(tint,opacity);
+        return image;
+    }
+    Image Slice(string id,float x,float y,float width,float height,Transform parent=null)=>
+        Skin(Panel(x,y,width,height,0xffffff,1,parent),id);
+    void CardSkin(Image image,float opacity=1){
+        if(theme==0)Skin(image,"Card",0xffffff,opacity);
+        else Skin(image,"Neutral",dark,opacity);
+    }
     Image Tile(float x,float y,float w,float h,int c,float opacity=1,Transform parent=null,float radius=16){
         var img=Panel(x,y,w,h,c,opacity,parent);
+        if(page!=Page.Monitor&&h>=45&&w>=48){
+            if(c==dark)CardSkin(img,opacity);
+            else if(theme==0&&(c==ink||c==gold||c==mid))
+                Skin(img,c==ink?"Panel":c==gold?"Primary":"Secondary",0xffffff,opacity);
+            else Skin(img,"Neutral",c,opacity);
+            return img;
+        }
         img.sprite=corner;img.type=Image.Type.Sliced;img.pixelsPerUnitMultiplier=20/radius;
         return img;
     }
@@ -107,16 +137,21 @@ public partial class PCGame : MonoBehaviour
         Icon(symbol,w*.26f,w*.26f,w*.48f,!enabled?muted:primary?onAccent:white,b.transform);
         return b;
     }
-    Button Btn(string str,float x,float y,float w,float h,Action fn,bool primary=false,bool enabled=true,int size=23){
+    Button Btn(string str,float x,float y,float w,float h,Action fn,bool primary=false,bool enabled=true,int size=23,string skin=null){
         var bg=Tile(x,y,w,h,enabled?(primary?gold:mid):dark);
         bg.name=str;bg.raycastTarget=true;
         var btn=bg.gameObject.AddComponent<Button>();
         btn.targetGraphic=bg;
-        var colors=btn.colors;colors.pressedColor=new Color(.65f,.7f,.78f);colors.fadeDuration=.07f;btn.colors=colors;
+        bg.gameObject.AddComponent<ButtonFeel>();
+        if(skin!=null&&enabled)Skin(bg,skin);
+        var colors=btn.colors;colors.pressedColor=new Color(.83f,.83f,.86f);colors.fadeDuration=.07f;btn.colors=colors;
         btn.navigation=new Navigation{mode=Navigation.Mode.None};
         btn.interactable=enabled;
         btn.onClick.AddListener(()=>{if(busy)return;if(fn!=Finish)fx.Play("ui_tap");fn();});
-        if(str.Length>0)Txt(str,8,0,w-16,h,size,!enabled?muted:primary?onAccent:white,1,A.MiddleCenter,bg.transform);
+        int fg=!enabled?muted:primary?onAccent:white;
+        if(enabled&&skin=="Success")fg=0x052a27;
+        if(enabled&&skin=="Danger")fg=0xffffff;
+        if(str.Length>0)Txt(str,8,0,w-16,h,size,fg,1,A.MiddleCenter,bg.transform);
         return btn;
     }
     void Fade(float width){
@@ -157,8 +192,12 @@ public partial class PCGame : MonoBehaviour
         if(started)Btn("Новая карьера",x+249,Y+616,237,62,NewCareer,false,true,21);
         ActionIcon("Звук",sound?Symbol.Sound:Symbol.Mute,R-66,Y+32,66,()=>{sound=!sound;Save();Draw();});
     }
+    void BarSurface(float y,float height){
+        Panel(0,y,W,height,ink,.98f);
+        if(theme==0)Slice("Panel",-20,y-5,W+40,height+11);
+    }
     void Top(string name){
-        Panel(0,0,W,Y+95,ink,.98f);
+        BarSurface(0,Y+95);
         Panel(0,Y+94,W,1,line);
         ActionIcon("Назад",Symbol.Back,L,Y+15,64,Back);
         Txt(name,L+88,Y+9,499,75,35,white,2);
@@ -195,7 +234,7 @@ public partial class PCGame : MonoBehaviour
             int id=i;
             var button=Btn("",b+i*222,Y+99,211,65,()=>{theme=id;Tint();Save();Draw();});
             button.name=ThemeNames[i];
-            if(theme==i)button.GetComponent<Image>().color=C(gold);
+            if(theme==i)Skin(button.GetComponent<Image>(),"Neutral",gold);
             int fg=theme==i?onAccent:white;
             Circle(14,17,32,colors[i,1],1,button.transform);
             Circle(22,25,16,colors[i,5],1,button.transform);
@@ -209,8 +248,9 @@ public partial class PCGame : MonoBehaviour
         }
         string[] speed={"Низкая","Обычная","Высокая"};
         for(int i=0;i<3;i++){int id=i;Segment(speed[i],b+222*i,Y+243,211,i==sensitivity,()=>{sensitivity=id;Save();Draw();});}
-        Segment("Включены",b,Y+313,322,sound,()=>{sound=true;SyncAudio();fx.Play("ui_tap");Save();Draw();});
-        Segment("Выключены",b+334,Y+313,322,!sound,()=>{sound=false;Save();Draw();});
+        RadioButton(b+444,Y+313,211);
+        Segment("Включены",b,Y+313,211,sound,()=>{sound=true;SyncAudio();fx.Play("ui_tap");Save();Draw();});
+        Segment("Выключены",b+222,Y+313,211,!sound,()=>{sound=false;Save();Draw();});
         for(int i=0;i<3;i++){
             int id=i;
             Segment(Presets[i],b+222*i,Y+383,211,i==graphicsLevel,()=>{SetGraphics(id);Save();Draw();});
@@ -227,9 +267,9 @@ public partial class PCGame : MonoBehaviour
         string[] titles={"Прогулка","Приём заказов","Сборка ПК","Развитие"};
         Symbol[] symbols={Symbol.Arrows,Symbol.Board,Symbol.Chip,Symbol.House};
         string[] details={"Двигайте джойстик слева и ведите пальцем по правой части экрана для обзора. На ПК используйте WASD и перетаскивание мышью.",
-            "На левом терминале выберите заказ. Подойдите к рабочему столу или откройте его по кнопке. После проверки выдайте ПК клиенту.",
-            "Аркадный режим — один тап. В остальных режимах касайтесь меток и удерживайте палец на CPU для пасты. Снятие возвращает цену детали.",
-            "За каждые три заказа списываются аренда, зарплаты и проценты. На правом терминале можно нанимать мастеров и расширять бизнес."};
+            "Возьмите заказ в Почте на личном ПК. Перенесите корпус и коробки с приёмки на верстак. В Аркаде доступна общая распаковка.",
+            "Выберите деталь и коснитесь зелёного слота. Подключите задние кабели перед запуском. В Аркаде они подключаются автоматически.",
+            "За каждые три заказа списываются аренда, зарплаты и проценты. На личном ПК доступны «Моя мастерская» и магазин. Перенесите свой ПК на верстак для апгрейда."};
         for(int i=0;i<4;i++){
             float w=(R-L-20)*.5f,x=L+i%2*(w+20),y=Y+118+i/2*242;
             Tile(x,y,w,222,dark);Icon(symbols[i],x+26,y+25,34,accentText);

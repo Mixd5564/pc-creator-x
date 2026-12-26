@@ -73,3 +73,13 @@ for i in range(11):
     fold+=np.exp(-abs(d)*82)[...,None]*[61,67,48]
     silk=mix(silk,fold,np.clip(d*100,0,1)*np.exp(-abs(d)*.53))
 save(11,silk)
+
+# Three shared, era-independent landscape palettes.
+for i,(sky,light,ridge) in enumerate([([21,37,77],[83,212,190],[7,48,68]),
+        ([109,40,92],[255,179,93],[72,27,73]),([34,29,79],[158,141,255],[26,18,59])]):
+    scene=mix(sky,light,v+.22*glow(.68,.4,.32,.54))
+    scene=mix(scene,[255,237,204],np.clip(110*(glow(.68,.43,.105,.187)-.38),0,1)*.86)
+    for j in range(4):
+        horizon=.53+.11*j+.09*np.sin(7*u+j*2+i)+.022*np.cos(18*u+j)
+        scene=mix(scene,ridge,np.clip((v-horizon)*300,0,1)*(.35+j*.15))
+    save('Alt'+str(i+1),scene)

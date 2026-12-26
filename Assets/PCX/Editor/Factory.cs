@@ -37,8 +37,8 @@ public static class Factory
         PlayerSettings.productName = "PC Creator X";
         PlayerSettings.companyName = "PC Creator Mobile";
         AppIcon();
-        PlayerSettings.bundleVersion = "0.4.0";
-        PlayerSettings.Android.bundleVersionCode = 4;
+        PlayerSettings.bundleVersion = "0.5.0";
+        PlayerSettings.Android.bundleVersionCode = 5;
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.pccreatormobile.pccreatorx");
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
         PlayerSettings.allowedAutorotateToPortrait = false;
@@ -120,6 +120,7 @@ public static class Factory
         probe.customBakedTexture=null;
         var room=Garage.Build();
         try{
+            if(room.GetComponentsInChildren<Carryable>().Length!=7)throw new Exception("Invalid default garage layout");
             foreach(var r in room.GetComponentsInChildren<Renderer>())
                 GameObjectUtility.SetStaticEditorFlags(r.gameObject,StaticEditorFlags.ReflectionProbeStatic);
             if(!Lightmapping.BakeReflectionProbe(probe,ProbePath))throw new Exception("Workshop reflection bake failed");
@@ -139,7 +140,7 @@ public static class Factory
         Checks.Rules();
         Setup();
         Directory.CreateDirectory("Builds");
-        var report = BuildPipeline.BuildPlayer(new[]{ScenePath},"Builds/PC-Creator-X-0.4.0.apk",BuildTarget.Android,BuildOptions.None);
+        var report = BuildPipeline.BuildPlayer(new[]{ScenePath},"Builds/PC-Creator-X-0.5.0.apk",BuildTarget.Android,BuildOptions.None);
         if(report.summary.result!=BuildResult.Succeeded) throw new Exception("APK failed");
         Debug.Log("APK verified by Unity " + report.summary.totalSize);
     }

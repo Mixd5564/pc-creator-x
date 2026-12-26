@@ -9,14 +9,15 @@ internal sealed partial class Rig
         new V(-182,126,54),new V(68,126,54),new V(-182,395,54),new V(68,395,54),
         new V(-17,205,34),new V(-183,145,-94),new V(-183,171,-94),
         new V(-209,39,-74),new V(-209,39,64),new V(-209,91,-74),new V(-209,91,64),
-        new V(-201,25,-109),new V(201,25,-109),new V(-201,439,-109),new V(201,439,-109)
+        new V(-201,25,-109),new V(201,25,-109),new V(-201,439,-109),new V(201,439,-109),
+        new V(-115,238,-65),new V(-13,238,-65),new V(-115,338,-65),new V(-13,338,-65)
     };
     static readonly V[] Ports={
         new V(-74,55,-95),new V(65,296,34),new V(-56,75,-95),
         new V(-148,394,36),new V(-38,55,-95),new V(54,176,-74)
     };
-    static readonly int[] Groups={0,0,0,0,4,6,6,7,7,7,7,9,9,9,9};
-    readonly Transform[] screws=new Transform[15],leads=new Transform[3];
+    static readonly int[] Groups={0,0,0,0,4,6,6,7,7,7,7,9,9,9,9,5,5,5,5};
+    readonly Transform[] screws=new Transform[Groups.Length],leads=new Transform[3];
     readonly SphereCollider[] targets=new SphereCollider[4];
     readonly Renderer[] glow=new Renderer[4];
     Transform latch;
@@ -27,7 +28,7 @@ internal sealed partial class Rig
     static Quaternion ScrewRotation(int i)=>Groups[i]==7?Quaternion.Euler(0,90,0):Quaternion.identity;
 
     void BuildControls(){
-        for(int i=0;i<15;i++)screws[i]=Load("screw",root,Mounts[i]);
+        for(int i=0;i<screws.Length;i++)screws[i]=Load("screw",root,Mounts[i]);
         latch=Load("socket_latch",root,new V(-24,322,37));
         var cables=parts[8].GetChild(0);
         leads[0]=cables.Find("ATX");leads[1]=cables.Find("EPS");leads[2]=cables.Find("PCIe");
@@ -56,7 +57,7 @@ internal sealed partial class Rig
         parts[2].GetChild(0).localScale=new V(radius,radius,1)*10;
         if(targetCount>0)glow[0].enabled=progress==0;
     }
-    public void Controls(Workshop w,bool interactive,bool pending,bool error){
+    public void Controls(Workshop w,bool interactive,bool pending,bool error,int upgradeSlot){
         foreach(var hit in targets)hit.gameObject.SetActive(false);
         targetCount=0;
         glassScrews=interactive&&w!=null&&w.Screwing&&w.fastenerPart==Workshop.Glass;
@@ -64,7 +65,7 @@ internal sealed partial class Rig
         if(rear&&!rearView){savedAngle=angle;Adjust(0,1);angle=-55;}
         if(!rear&&rearView&&interactive)angle=savedAngle;
         rearView=rear;
-        bool hardware=w!=null&&(w.Hardware||w.Cleaning);
+        bool hardware=w!=null&&(w.Hardware||w.Cleaning||w.Repair);
         bool real=hardware&&w.Real;
         if(hardware)glass.SetActive(w.GlassOn);
         glass.transform.localPosition=V.zero;
@@ -73,6 +74,7 @@ internal sealed partial class Rig
         latch.localRotation=Quaternion.Euler(hardware&&w.LatchOpen?95:0,0,0);
         for(int i=0;i<screws.Length;i++){
             int group=Groups[i];
+            if(group==5&&(!real||!w.Repair)){screws[i].gameObject.SetActive(false);continue;}
             bool fitted=group==Workshop.Glass?glass.activeSelf:Visible(group);
             if(real&&w.Screwing&&group==w.fastenerPart)
                 fitted=w.Loosening!=((w.screwMask&(1<<(i-System.Array.IndexOf(Groups,group))))!=0);
@@ -85,10 +87,19 @@ internal sealed partial class Rig
         for(int i=0;i<3;i++)
             leads[i].gameObject.SetActive(wiring?i<w.wire||(i==w.wire&&w.action==AssemblyAction.Disconnect):
                 w?.job!=4||i<2||w.originalGpu||w.step>0&&w.action!=AssemblyAction.Tighten);
-        float size=hardware&&w.job==0&&w.step>=3?w.paste:.78f;
+        if(w!=null&&w.Working&&!wiring&&(w.RepairPart==6||w.RepairPart==7)&&w.Real&&
+            (w.Screwing&&w.fastenerPart!=Workshop.Glass||w.action==AssemblyAction.Detach||w.action==AssemblyAction.Replace)){
+            for(int i=w.RepairPart==6?2:0;i<3;i++)leads[i].gameObject.SetActive(false);
+        }
+        float size=hardware&&(w.job==0&&w.step>=3||w.Repair)?w.paste:.78f;
         Paste(Visible(2)?size:0);
-        if(!interactive||!hardware||w.Ready||!w.Manual)return;
+        if(!interactive||!hardware||!pending&&(w.Ready||!w.Manual&&!w.Repair))return;
         slot=pending||w.action==AssemblyAction.Paste;
+        if(w.Repair&&!w.Working){
+            if(w.Hint)Point(0,RepairPoint(w.Suspect));
+            else if(w.Broken)Point(0,RepairPoint(w.repairIndex));
+            UpdateLights();return;
+        }
         void Point(int i,V p){
             targetCount=Mathf.Max(targetCount,i+1);
             targets[i].transform.localPosition=p;
@@ -101,7 +112,10 @@ internal sealed partial class Rig
             for(int i=0;i<w.ScrewCount;i++)
                 if((w.screwMask&(1<<i))==0)Point(i,Mounts[start+i]*.01f);
         }else if(wiring)Point(0,Ports[2*w.wire+(w.portSelected?1:0)]*.01f);
-        else if(slot)Point(0,Slots[w.Part]);
+        else if(slot)Point(0,Slots[w.localPC?upgradeSlot:w.Repair?2:w.Part]);
+        else if(w.Repair&&(w.action==AssemblyAction.Detach||w.action==AssemblyAction.Replace||
+            w.action==AssemblyAction.UnlockRam||w.action==AssemblyAction.LockRam))
+            Point(0,RepairPoint(w.repairIndex)+(w.action==AssemblyAction.UnlockRam||w.action==AssemblyAction.LockRam?V.up*.74f:V.zero));
         else if(w.action==AssemblyAction.InstallGlass||w.action==AssemblyAction.RemoveGlass)
             Point(0,new V(1.65f,2.4f,-1.1f));
         else if(w.action!=AssemblyAction.Select)Point(0,latch.localPosition);
@@ -123,6 +137,9 @@ internal sealed partial class Rig
         }
         cam.transform.position+=cam.transform.up*(lower>upper?(lower+upper)*.5f:Mathf.Clamp(0,lower,upper));
     }
+    static V RepairPoint(int index)=>index switch {
+        0=>Slots[7],1=>new V(.15f,2.96f,.02f),2=>new V(.47f,2.96f,.02f),3=>Slots[6],_=>Slots[5]
+    };
     void UpdateLights(){
         for(int i=0;i<targetCount;i++){
             if(!targets[i].gameObject.activeSelf)continue;

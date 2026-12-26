@@ -14,6 +14,9 @@
 *.apk
 *.keystore
 *.jks
+*.key
+*.pem
+*.pfx
 /Signing/
 *.p12
 *.dpapi

@@ -48,3 +48,35 @@ render('post_err', .6, .32, lambda t,w,s: beep(t%.2,.116))
 render('fan_hum', 1.2, .15, lambda t,w,s: .52*s+.28*tone(t,95)+.11*tone(t,190)+.06*tone(t,325), True)
 render('ui_tap', .06, .3, lambda t,w,s: click(t,860,.29*s))
 render('order_done', .4, .45, lambda t,w,s: min(1,t*120)*exp(-8*t)*(tone(t,660)+.78*tone(t,990)))
+
+# Four bars at 75 BPM. Wrap note tails across the loop boundary.
+chords = [(41,57,60,64,67),(45,55,59,60,64),(38,53,57,60,64),(43,53,57,59,64)]
+def radio(t, noise, soft):
+    value = 0
+    for bar, chord in enumerate(chords):
+        for j, midi in enumerate(chord):
+            age = (t-bar*3.2-j*.021) % 12.8
+            f = 440*2**((midi-69)/12)
+            value += (1.45 if not j else .57)*(1-exp(-age*24))*exp(-age*1.14)*(
+                sin(tau*f*age+.19*sin(tau*f*2*age))+.17*sin(tau*f*2.003*age))
+    kick = t % 1.6
+    snare = (t-.8) % 1.6
+    hat = (t-.043) % .4
+    return (value+1.5*sin(tau*(51*kick-3*exp(-kick*22)))*exp(-kick*10)
+            +soft*2.2*exp(-snare*17)+(noise-soft)*.18*exp(-hat*45))
+
+render('garage_radio',12.8,.57,radio,True)
+
+
+def cardboard(t, w, soft):
+    # Tape separating in short fibres, then the flap folding back.
+    rip = min(1, t*75)*max(0, 1-t/.18)*(.6+.4*tone(t, 58+205*t))
+    flap = max(0, t-.132)
+    return (rip*(.42*w+soft)+.45*click(t-.009, 570, soft)
+            +min(1, flap*160)*exp(-flap*29)*(1.8*soft+.45*tone(flap, 156)))
+
+
+render('box_open', .25, .58, cardboard)
+render('cable_plug', .12, .68, lambda t,w,s:
+       .52*click(t, 1360, w)+click(t-.017, 415, s+.25*w)
+       +.49*exp(-max(0,t-.017)*49)*tone(max(0,t-.017), 205))

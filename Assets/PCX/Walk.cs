@@ -15,7 +15,7 @@ public partial class PCGame
     RectTransform knob;
     CanvasGroup swipeHint;
     float hintTime;
-    Button use;
+    Button use,deskLeads;
     Text actionLabel;
     static Vector3 Spawn=>new Vector3(-4.2f,7.3f,-26.8f);
     void SpawnPlayer(){
@@ -25,6 +25,7 @@ public partial class PCGame
         // The entire bench spans the north wall. Both side racks occupy the same interval.
         p.z=Mathf.Clamp(p.z,-34.2f,-6.25f);
         p.x=Mathf.Clamp(p.x,-21.5f,21.5f);
+        if(p.x>19.5f)p.z=Mathf.Min(p.z,-6.8f); // intake bin
         if(p.z< -13&&p.z> -31)p.x=Mathf.Clamp(p.x,-17.35f,17.35f);
         return p;
     }
@@ -56,26 +57,17 @@ public partial class PCGame
         MovePlayer(axes,Mathf.Min(.075f,dt));
         cam.transform.SetPositionAndRotation(eye+Vector3.up*(Mathf.Sin(stride*2)*velocity.magnitude*.063f),Quaternion.Euler(pitch,yaw,0));
         if(page!=Page.Room)return;
-        objective.position=Garage.Stations[Garage.Goal(game)]+new Vector3(0,6.9f+.18f*Mathf.Sin(Time.unscaledTime*2.7f),-.8f);
+        var goal=Garage.Stations[Garage.Goal(game)];
+        if(!game.Layout.Carrying&&!(game.CheckedPC&&game.Manual&&!game.OnIntake))
+            goal=game.Layout.At(game.job<0||game.CanList?Item.PersonalPC:Item.ClientPC).Position;
+        objective.position=goal+new Vector3(0,6.3f+.18f*Mathf.Sin(Time.unscaledTime*2.7f),0);
         objective.rotation=cam.transform.rotation;
         hintTime=Mathf.Max(0,hintTime-dt);
-        swipeHint.alpha=Mathf.Clamp01(hintTime/.35f);
+        swipeHint.alpha=game.Layout.Carrying||aimed>=0?0:Mathf.Clamp01(hintTime/.35f);
         int target=-1;
         float best=1.5f;
-        float rightEdge=-500;
         for(int i=0;i<3;i++){
-            if(!signs[i])continue;
             Vector3 spot=Garage.Stations[i];
-            Vector3 pos=cam.WorldToScreenPoint(spot+Vector3.up*4.4f);
-            float x=pos.x/S,y=H-pos.y/S;
-            bool show=pos.z>0&&x>L+82&&x<R-82&&y>Y+128&&y<Y+510
-                &&(x>L+428||y>Y+218)&&(x<R-403||y<H-Y-264);
-            if(show&&x-108<rightEdge)y+=76;
-            signs[i].gameObject.SetActive(show);
-            if(show){
-                signs[i].anchoredPosition=new Vector2(x-105,-y+26);
-                rightEdge=x+112;
-            }
             Vector3 diff=spot-eye;
             float facing=Vector3.Dot(diff.normalized,cam.transform.forward);
             float score=1-facing+diff.magnitude*.009f;
@@ -83,16 +75,31 @@ public partial class PCGame
                 target=i;best=score;
             }
         }
-        if(target!=closest){
-            closest=target;
-            use.gameObject.SetActive(closest>=0);
-            if(closest>=0)actionLabel.text=closest==2?"Управление":game.job<0?"К заказам":"К верстаку";
+        if(game.Layout.Carrying)target=-1;
+        for(int i=0;i<3;i++){
+            if(!signs[i])continue;
+            signs[i].gameObject.SetActive(target==i);
+            if(i==target){
+                var pos=cam.WorldToScreenPoint(Garage.Stations[i]+Vector3.up*4.4f);
+                signs[i].anchoredPosition=new Vector2(Mathf.Clamp(pos.x/S-105,L,R-210),-Mathf.Clamp(H-pos.y/S-26,Y+105,Y+270));
+            }
         }
-        if(keyboard!=null&&keyboard.eKey.wasPressedThisFrame&&closest>=0)Visit(closest);
+        rig.Highlight(target,dt);
+        closest=target;
+        if(deskLeads)deskLeads.gameObject.SetActive(target==0||!game.Personal.disk.AllConnected);
+        Aim(dt);
+        if(keyboard!=null&&keyboard.eKey.wasPressedThisFrame){
+            if(game.Layout.Carrying)PutItem();
+            else if(use.gameObject.activeSelf)UseTarget();
+            else TakeItem();
+        }
     }
     void Visit(int station){
-        if(station==2){financeFrom=Page.Room;Go(Page.Finance);}
-        else Go(game.job>=0?Page.Bench:Page.Orders);
+        if(game.Layout.Carrying)return;
+        if(station==0)OpenPersonal(false);
+        if(station!=1)return;
+        if(game.Layout.Bench(game)==0)OpenPersonal(true);
+        else if(game.Layout.Bench(game)==1)Go(Page.Bench);
     }
     void OnApplicationFocus(bool focus){
         if(focus||rig==null)return;
@@ -102,6 +109,7 @@ public partial class PCGame
         if(look)look.Release();
     }
     void Room(){
+        deskLeads=null;
         var view=Panel(0,0,W,H,ink,0);
         view.raycastTarget=true;look=view.gameObject.AddComponent<TouchArea>();
         look.onDelta=RotateView;
@@ -110,28 +118,30 @@ public partial class PCGame
         Icon(Symbol.House,L+99,Y+43,31,accentText);
         Txt(game.sandbox?"Песочница":Workshop.Rooms[game.room]+"   /   "+game.Calendar,L+145,Y+27,game.sandbox?168:273,64,22,white,1);
         if(!game.sandbox){
-            var funds=Btn("",R-231,Y+25,231,68,()=>Visit(2));funds.name="Финансы";
+            var funds=Tile(R-231,Y+25,231,68,ink,.94f);
             Icon(Symbol.Wallet,21,19,30,blue,funds.transform);
             Txt(Money(game.balance),64,0,141,68,25,blue,1,A.MiddleRight,funds.transform);
         }
+        RadioButton(R-164,Y+117,164);
         float start=L+446,width=R-start-245;
         Tile(start,Y+25,width,68,ink,.91f);
         Icon(Symbol.Target,start+14,Y+44,30,accentText);
         Txt(Garage.Objective(game),start+56,Y+26,width-65,66,21,white,1);
-        var shortcut=Btn("",L,Y+111,313,72,()=>Visit(1));
-        shortcut.name=game.job>=0?"К верстаку":"Открыть заказы";
-        Icon(game.job>=0?Symbol.Chip:Symbol.Board,18,21,30,accentText,shortcut.transform);
-        Txt(game.job<0?"Открыть заказы":game.sandbox?"К верстаку":Workshop.Jobs[game.job],61,0,203,72,21,white,1,A.MiddleLeft,shortcut.transform);
-        Icon(Symbol.Next,270,24,24,white,shortcut.transform);
+        if(!game.Layout.Carrying){
+            if(game.CanHandOver&&game.OnIntake)Btn("Выдать клиенту",L,Y+111,254,64,Finish,true,true,22,"Success");
+            else if(game.Layout.Bench(game)>=0)Btn("К верстаку",L,Y+111,254,64,()=>Visit(1));
+            if(!game.Manual&&game.Layout.Waiting(-1))Btn("Распаковать все на верстак",L,Y+186,321,58,OpenBundle,true,true,19);
+            if(game.Layout.On(Item.PersonalPC,0,game))
+                deskLeads=Btn("Задние кабели",R-232,Y+186,232,58,RearDesk,!game.Personal.disk.AllConnected,true,19);
+        }
         for(int i=0;i<3;i++){
             signs[i]=null;
-            if(game.sandbox&&i!=1)continue;
-            int id=i;
-            var mark=Btn("",0,0,210,52,()=>Visit(id));
+            if(game.Layout.Carrying)continue;
+            var mark=Tile(0,0,210,52,ink,.91f);
             mark.name="Зона "+i;
-            mark.GetComponent<Image>().color=C(ink,.94f);
+            CardSkin(mark.GetComponent<Image>(),.96f);
             Icon(i==0?Symbol.Board:i==1?Symbol.Chip:Symbol.Wallet,15,12,28,accentText,mark.transform);
-            Txt(i==0&&game.job>=0?"Мой заказ":Garage.Names[i],54,0,145,52,21,white,1,A.MiddleLeft,mark.transform);
+            Txt(Garage.Names[i],54,0,145,52,21,white,1,A.MiddleLeft,mark.transform);
             Circle(99,60,12,gold,1,mark.transform);
             signs[i]=(RectTransform)mark.transform;
         }
@@ -154,10 +164,12 @@ public partial class PCGame
         };
         stick.onRelease=()=>{movement=Vector2.zero;if(knob)knob.anchoredPosition=new Vector2(cx-45,-cy+45);};
         closest=-2;
-        use=Btn("",R-289,H-Y-226,289,88,()=>{if(closest>=0)Visit(closest);},true);
-        use.name="Взаимодействие";
-        Icon(Symbol.Target,20,26,36,onAccent,use.transform);
-        actionLabel=Txt("",71,0,208,88,25,onAccent,1,A.MiddleLeft,use.transform);
+        aimed=-2;
+        use=Btn("",W/2-233,H-Y-111,273,71,UseTarget);
+        use.name="Использовать";
+        Icon(Symbol.Target,15,20,30,blue,use.transform);
+        actionLabel=Txt("",53,0,209,71,21,white,1,A.MiddleLeft,use.transform);
+        CarryHud();
         var hint=Tile(R-300,H-Y-106,300,69,ink,.78f);
         swipeHint=hint.gameObject.AddComponent<CanvasGroup>();hintTime=5;
         Icon(Symbol.Arrows,17,19,30,white,hint.transform);

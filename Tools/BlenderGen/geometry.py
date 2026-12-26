@@ -111,10 +111,12 @@ def export(name):
                 u,v = ((y,z),(x,z),(x,y))[axis]
                 if print_face:
                     uv.data[i].uv = (.01+.98*((u+right) if axis==0 else (-u-left))/(right-left),.01+.98*(v-low)/(high-low))
+                elif name=='part_box' and axis in (1,2):
+                    uv.data[i].uv = (.5-x/.173, .5+(z-.061)/.13 if axis==1 else .5-y/.128)
                 elif label == 'TestScreen' and axis == 1:
-                    uv.data[i].uv = (.5+(-x+.449)/.296,.5+(z-.2)/.17)
+                    uv.data[i].uv = (.5+-x/.296,.5+(z-.2)/.17)
                 elif label == 'Screen' and axis == 1:
-                    uv.data[i].uv = (.5+(-x+.07)/.678,.5+(z-.334)/.385)
+                    uv.data[i].uv = (.5+-x/.678,.5+(z-.334)/.385)
                 else:
                     uv.data[i].uv = (u/tile,v/tile)
         obj = bpy.data.objects.new(label, data)
@@ -132,3 +134,50 @@ def export(name):
     node('Body')
 
 
+def chassis(fan, mobile=False):
+    C, A, K = 'Carbon', 'Alloy', 'Copper'
+    def frame(mat,x,y,z,w,h,d,bevel=0):
+        box(mat,x,y,z,w,h,d,0 if mobile else bevel)
+    # Chassis. Feet touch the bench, tray face at z=78, glass inner face at -105.
+    frame(C,0,232,86,410,414,16,3)
+    for s in (-1,1):
+        frame(C,0,232+s*210,0,424,16,208,3)
+        frame(A,0,232+s*210,-105,414,4,2)
+        if s>0:
+            frame(C,202,232,0,14,410,196,2)
+        else:
+            frame(C,-202,268,0,14,338,196,2)
+            for side in (-1,1):
+                frame(C,-202,65,side*90,14,70,16,2)
+        for j in (-1,1):
+            frame(C,s*170,7,j*75,48,14,36,3)
+    for i in range(0,32,4 if mobile else 1):
+        frame(A,-175+i*10,450.6,0,3,1,145)
+    round_part('RGB',(174,451,-60),9,2,6,'y',8 if mobile else 20)
+    frame(C,0,103,0,390,6,194,1)
+    frame(C,146,65,-89,93,70,12,2)
+    for i in range(0,10,2 if mobile else 1):
+        frame(A,110+i*8,65,-96,2,43,2)
+    for x in (() if mobile else (-182,-54,68)):
+        for y in (126,260,395):
+            round_part(K,(x,y,69),4,18,n=8)
+    for i in range(3):
+        y = 99+132*i
+        for j in (() if mobile else (-1,1)):
+            for k in (-1,1):
+                round_part(A,(211,y+j*54,k*54),3,4,axis='x',n=8)
+        fan((216,y,0),60,'x','_Front'+str(i))
+    for i in range(0,13,3 if mobile else 1):
+        frame(C,224,232,-84+14*i,1,412,1)
+    for i in range(0,19,3 if mobile else 1):
+        frame(C,225,43+i*21,0,1,1,172)
+    for s in (-1,1):
+        frame(C,218,232,s*91,20,416,10,2)
+    # Exhaust on rear wall
+    fan((-188,343,-17),50,'x','_Rear',False)
+    node('GlassPanel')
+    frame('Glass',0,232,-107,394,393,4,1)
+    for side in (-1,1):
+        frame('Ink',side*201,232,-107,9,421,5,1)
+        frame('Ink',0,232+side*203,-107,394,13,5,1)
+    frame(A,-196,232,-110,1.3,390,1)

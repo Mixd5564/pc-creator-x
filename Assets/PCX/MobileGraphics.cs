@@ -51,6 +51,7 @@ public partial class PCGame
         frames=0;fpsTime=0;
     }
     void OnDestroy(){
+        benchScene?.Dispose();
         if(!mobile)return;
         if(QualitySettings.renderPipeline==mobile)QualitySettings.renderPipeline=previousPipeline;
         Destroy(mobile);

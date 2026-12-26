@@ -10,6 +10,40 @@ public static class PCModels
     const string Room="Assets/PCX/Resources/Models/Workshop/";
     const string Maps="Assets/PCX/Resources/Textures/";
 
+    const string Kit="Assets/PCX/Resources/UI/";
+    public static Vector4 KitBorder(string name){
+        if(name.StartsWith("Icon")||name.StartsWith("QR_"))return Vector4.zero;
+        if(name=="Aero")return new Vector4(12,13,12,32);
+        if(name=="AeroBar")return Vector4.one*6;
+        if(name=="AeroClose"||name=="AeroMin")return Vector4.one*8;
+        if(name=="Shadow")return Vector4.one*30;
+        return Vector4.one*20;
+    }
+    static void ImportKit(){
+        foreach(string path in System.IO.Directory.GetFiles(Kit,"*.png")){
+            var t=(TextureImporter)AssetImporter.GetAtPath(path);
+            string id=System.IO.Path.GetFileNameWithoutExtension(path);
+            t.textureType=TextureImporterType.Sprite;
+            t.spriteImportMode=SpriteImportMode.Single;
+            t.spritePixelsPerUnit=100;
+            t.spriteBorder=KitBorder(id);
+            var settings=new TextureImporterSettings();
+            t.ReadTextureSettings(settings);
+            settings.spriteMeshType=SpriteMeshType.FullRect;
+            t.SetTextureSettings(settings);
+            t.alphaIsTransparency=true;
+            t.mipmapEnabled=false;
+            t.isReadable=false;
+            t.wrapMode=TextureWrapMode.Clamp;
+            t.filterMode=id.StartsWith("QR_")?FilterMode.Point:FilterMode.Bilinear;
+            t.npotScale=TextureImporterNPOTScale.None;
+            t.textureCompression=TextureImporterCompression.Uncompressed;
+            t.SaveAndReimport();
+            var sprite=AssetDatabase.LoadAssetAtPath<Sprite>(path);
+            if(!sprite||sprite.border!=KitBorder(id))throw new Exception("UI import "+id);
+        }
+    }
+
     static void ImportMaps(){
         foreach(var guid in AssetDatabase.FindAssets("t:Texture2D",new[]{Maps.TrimEnd('/')})){
             var path=AssetDatabase.GUIDToAssetPath(guid);
@@ -23,8 +57,9 @@ public static class PCModels
             if(wallpaper)t.npotScale=TextureImporterNPOTScale.None;
             var android=t.GetPlatformTextureSettings("Android");
             android.overridden=true;
-            android.maxTextureSize=wallpaper?512:256;
-            android.format=wallpaper?TextureImporterFormat.ETC2_RGB4:TextureImporterFormat.ETC2_RGBA8;
+            android.maxTextureSize=512;
+            t.isReadable=false;
+            android.format=!normal&&!t.DoesSourceTextureHaveAlpha()?TextureImporterFormat.ETC2_RGB4:TextureImporterFormat.ETC2_RGBA8;
             t.SetPlatformTextureSettings(android);
             t.SaveAndReimport();
         }
@@ -32,6 +67,7 @@ public static class PCModels
 
     [MenuItem("PC Creator X/Prepare PC models")]
     public static void Prepare(){
+        ImportKit();
         ImportMaps();
         foreach(var name in SoundFX.Names){
             var audio=(AudioImporter)AssetImporter.GetAtPath("Assets/PCX/Resources/Audio/"+name+".wav");
@@ -87,11 +123,17 @@ public static class PCModels
         Surface("Steel",0x4c6076,.35f,.4f);
         Surface("Teal",0x225465,.18f,.31f);
         Surface("Paper",0xcbd6d6,0,.2f);
-        Surface("Oak",0xffffff,0,.33f,"wood_top");
-        Surface("Mat",0xffffff,0,.18f,"esd_mat");
-        Surface("Floor",0xffffff,0,.22f,"concrete_floor");
-        Surface("Wall",0xffffff,0,.13f,"painted_wall");
-        Surface("Peg",0xffffff,.25f,.31f,"pegboard");
+        Surface("PSULabel",0xffffff,0,.29f,"psu");
+        void Finish(string id,float metal,float smooth,string map){
+            var m=Surface(id,0xffffff,metal,smooth,map,map+"_normal");
+            m.SetFloat("_SmoothnessTextureChannel",1);
+            m.EnableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
+        }
+        Finish("Oak",0,.33f,"wood_top");
+        Finish("Mat",0,.18f,"esd_mat");
+        Finish("Floor",0,.22f,"concrete_floor");
+        Finish("Wall",0,.13f,"painted_wall");
+        Finish("Peg",.25f,.31f,"pegboard");
         void Glow(string id,Color emission,string image=null){
             var m=Surface(id,0x354153,0,.25f,image);
             m.SetColor("_EmissionColor",emission);
@@ -114,6 +156,7 @@ public static class PCModels
         dust.SetFloat("_ZWrite",0);
         dust.SetShaderPassEnabled("ShadowCaster",false);
         dust.renderQueue=(int)RenderQueue.Transparent;
+        Surface("Delivery",0xffffff,0,.24f,"delivery");
         Glow("LED",new Color(1.7f,2.1f,2.4f));
         Glow("ScreenBlue",Color.white*1.65f,"orders");
         Glow("TestDisplay",Color.white*1.35f,"OS/win7");
@@ -157,7 +200,7 @@ public static class PCModels
                 }
             }
             counts.Add(model.name,triangles);
-            if(model.name=="workbench"){
+            if(model.name=="test_monitor"){
                 int monitor=0;
                 foreach(string node in new[]{"TestMonitor","TestScreen"}){
                     var mesh=model.transform.Find(node).GetComponent<MeshFilter>().sharedMesh;
@@ -169,9 +212,15 @@ public static class PCModels
             Debug.Log($"Workshop triangles {model.name} {triangles}");
         }
         if(counts["usb_drive"]>100)throw new Exception("USB triangle budget");
-        int total=counts["usb_drive"]+counts["room_garage"]+counts["workbench"]+2*(counts["shelf_parts"]+counts["desk_terminal"]);
-        if(total>18000)throw new Exception("Workshop triangle limit exceeded");
-        Debug.Log($"PASS workshop materials, UV and triangle budget {total}/18000");
+        int total=counts["usb_drive"]+counts["room_garage"]+counts["workbench"]+counts["intake"]+
+            counts["personal_monitor"]+counts["test_monitor"]+2*(counts["shelf_parts"]+counts["desk_terminal"]+
+            counts["tower"]+counts["keyboard"]+counts["mouse"])+60; // objective and three illuminated edges
+        if(counts["part_box"]>120)throw new Exception("Box triangle limit exceeded");
+        total+=PartBox.Limit*counts["part_box"]+560; // two sets of four external leads and plugs
+        total+=2*96+2*12+2; // case rings, monitor LEDs and intake overlay
+        int peak=total+counts["tower"]+96;
+        if(peak>18000)throw new Exception("Workshop triangle limit exceeded");
+        Debug.Log($"PASS workshop materials, UV and triangle budget {total}/18000, with ghost {peak}/18000");
     }
 
     public static void Validate(){
@@ -194,10 +243,10 @@ public static class PCModels
             counts.Add(model.name,triangles);
             Debug.Log($"PC triangles {model.name} {triangles}");
         }
-        int total=counts["case_mid"];
+        int total=counts["case_mid"]+96; // power LED
         for(int slot=0;slot<Workshop.Parts.Length;slot++){
             int basic=counts[PartCatalog.Get(slot).modelKey],pro=counts[PartCatalog.Get(slot,true).modelKey];
-            total+=Math.Max(basic,pro)*(slot==3?2:1);
+            total+=Math.Max(basic,pro)*(slot==3?4:1);
         }
         if(counts["screw"]>80||counts["socket_latch"]>120)throw new Exception("Hardware triangle budget");
         total+=15*counts["screw"]+counts["socket_latch"];

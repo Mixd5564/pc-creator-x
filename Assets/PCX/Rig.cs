@@ -8,12 +8,17 @@ internal sealed partial class Rig
     readonly Transform[] parts=new Transform[9];
     readonly Transform[] upgrades=new Transform[9];
     readonly List<(Transform rotor,V axis)> fans=new List<(Transform,V)>();
+    readonly Material braid=new Material(Resources.Load<Material>("Models/PC/Carbon"));
+    static readonly Color32[] sleeveColors={new(25,28,36,255),new(245,245,242,255),new(236,39,47,255),new(12,224,205,255)};
     readonly Material rgb=new Material(Resources.Load<Material>("Models/PC/RGB"));
     readonly GameObject glass;
     readonly Transform usb,room;
     readonly V usbRest;
     bool overview;
     readonly Renderer testScreen;
+    readonly Renderer[] leds=new Renderer[5];
+    readonly Renderer intakeGlow;
+    readonly Material[] ledMaterials=new Material[3];
     readonly Material screenOff,screenOn;
     readonly Material material=new Material(Resources.Load<Shader>("Workshop"));
     float power=1;
@@ -61,13 +66,18 @@ internal sealed partial class Rig
         cam.nearClipPlane=.1f;
         cam.farClipPlane=90;
         room=Garage.Build().transform;
+        for(int i=0;i<3;i++)rims[i]=Garage.CreateRim(room,i);
+        InitHands();
         usb=room.Find("usb_drive");
         usbRest=usb.localPosition;
-        testScreen=room.Find("workbench/TestScreen").GetComponent<Renderer>();
+        testScreen=room.Find("TestDisplay/TestScreen").GetComponent<Renderer>();
         screenOff=testScreen.sharedMaterial;
         screenOn=new Material(Resources.Load<Material>("Models/Workshop/TestDisplay"));
         root.position=V.up*.056f;
-        glass=Load("case_mid",root,V.zero).Find("GlassPanel").gameObject;
+        var chassis=Load("case_mid",root,V.zero);
+        glass=chassis.Find("GlassPanel").gameObject;
+        intakeGlow=Garage.IntakeGlow(room);
+        InitIndicators(chassis);
         Module(0,new V(-57,261,60));
         Module(1,new V(-64,288,44));
         Module(2,new V(-64,288,34));
@@ -77,8 +87,29 @@ internal sealed partial class Rig
         Module(6,new V(-94,165,38));
         Module(7,new V(-193,31,-5));
         Module(8,V.zero);
-        BuildControls();
+        BuildControls();BuildRearPanel();
         BuildDust();
+    }
+    void InitIndicators(Transform chassis){
+        var colors=new[]{Color.black,new Color(1.7f,.19f,.002f),new Color(.012f,1.8f,.08f)};
+        for(int i=0;i<colors.Length;i++){
+            var mat=ledMaterials[i]=new Material(Resources.Load<Material>("Models/PC/RGB"));
+            mat.SetColor("_BaseColor",new Color(.025f,.03f,.035f));
+            mat.SetColor("_EmissionColor",colors[i]);
+        }
+        for(int i=0;i<leds.Length;i++){
+            var mesh=new Metal();
+            if(i==2)mesh.Box(.298f,.133f,-.027f,.026f,.006f,.003f,0xffffff);
+            else if(i==3)mesh.Box(.131f,.101f,-.021f,.016f,.005f,.002f,0xffffff);
+            else{
+                mesh.origin=new V(.174f,.451f,-.060f);
+                mesh.rotation=Quaternion.Euler(90,0,0);
+                mesh.Ring(V.zero,.0096f,.005f,.003f,0xffffff,count:12);
+            }
+            var parent=i==4?chassis:objects[i].transform;
+            leds[i]=mesh.Bake("Power LED",parent,ledMaterials[0]).GetComponent<Renderer>();
+            leds[i].shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
     }
     Transform Load(string name,Transform parent,V mount){
         var model=Object.Instantiate(Resources.Load<GameObject>("Models/PC/"+name),parent,false).transform;
@@ -92,7 +123,10 @@ internal sealed partial class Rig
                 fans.Add((t,axis));
             }
             var slots=r.sharedMaterials;
-            for(int i=0;i<slots.Length;i++)if(slots[i].name=="RGB")slots[i]=rgb;
+            for(int i=0;i<slots.Length;i++){
+                if(slots[i].name=="RGB")slots[i]=rgb;
+                else if(name=="cables"&&slots[i].name=="Carbon")slots[i]=braid;
+            }
             r.sharedMaterials=slots;
         }
         return model;
@@ -102,7 +136,17 @@ internal sealed partial class Rig
             var group=new GameObject(id).transform;
             group.SetParent(root,false);
             Load(id,group,mount);
-            if(index==3)Load(id,group,mount+V.right*32);
+            // Populate A2 and B2 first, then A1 and B1.
+            if(index==3)foreach(int offset in new[]{32,-16,16})Load(id,group,mount+V.right*offset);
+            if(index==7){
+                var sticker=GameObject.CreatePrimitive(PrimitiveType.Quad);
+                Object.Destroy(sticker.GetComponent<Collider>());
+                sticker.name="PSU label";
+                sticker.transform.SetParent(group,false);
+                sticker.transform.localPosition=(mount+new V(63,35,-86))*.01f;
+                sticker.transform.localScale=new V(.67f,.42f,1);
+                sticker.GetComponent<Renderer>().sharedMaterial=Resources.Load<Material>("Models/Workshop/PSULabel");
+            }
             return group;
         }
         var basic=PartCatalog.Get(index);
@@ -111,6 +155,7 @@ internal sealed partial class Rig
         if(high.modelKey!=basic.modelKey)upgrades[index]=Group(high.modelKey);
     }
     // Test in mesh space so the rotating chassis does not enlarge the hit boxes.
+    public int InspectedStick {get;private set;}
     public int Inspect(Vector2 position){
         var ray=cam.ScreenPointToRay(position);
         int hit=-1;
@@ -124,12 +169,14 @@ internal sealed partial class Rig
                 var local=new Ray(m.MultiplyPoint3x4(ray.origin),dir);
                 if(mesh.sharedMesh.bounds.IntersectRay(local,out float d)&&d/dir.magnitude<nearest){
                     hit=i;nearest=d/dir.magnitude;
+                    if(i==3)InspectedStick=mesh.transform.IsChildOf(active.GetChild(1))?1:0;
                 }
             }
         }
         return hit;
     }
-    public bool OnScreen(Vector2 point)=>testScreen.bounds.IntersectRay(cam.ScreenPointToRay(point));
+    public bool OnScreen(Vector2 point)=>testAtBench&&testScreen.bounds.IntersectRay(cam.ScreenPointToRay(point))||
+        Mathf.Abs(personalDisplay.bounds.center.x)<7&&personalDisplay.bounds.IntersectRay(cam.ScreenPointToRay(point));
     public void Monitor(VirtualOS os,bool showBench,Texture2D wallpaper){
         if(wallpaper&&screenOn.GetTexture("_BaseMap")!=wallpaper){
             screenOn.SetTexture("_BaseMap",wallpaper);
@@ -141,15 +188,35 @@ internal sealed partial class Rig
         usb.SetParent(inserted?root:room,false);
         usb.localPosition=inserted?new V(1.74f,4.50f,-.21f):usbRest;
         usb.localRotation=inserted?Quaternion.identity:Quaternion.Euler(90,0,0);
-        testScreen.sharedMaterial=os!=null&&os.Powered?screenOn:screenOff;
+        testScreen.sharedMaterial=os!=null&&os.Powered&&os.Signal?screenOn:screenOff;
+    }
+    readonly Renderer[] rims=new Renderer[3];
+    readonly float[] intensity=new float[3];
+    public void Highlight(int target,float dt){
+        for(int i=0;i<3;i++){
+            float goal=i==target?1:0;
+            if(intensity[i]==goal)continue;
+            intensity[i]=dt==0?goal:Mathf.MoveTowards(intensity[i],goal,dt*4);
+            rims[i].enabled=intensity[i]>0;
+            rims[i].sharedMaterial.SetColor("_EmissionColor",new Color(.14f,1.6f,2.4f)*intensity[i]);
+        }
     }
     public void EnterGarage(bool walk){
+        if(!walk)Highlight(-1,0);
         cam.fieldOfView=walk?61:29;
     }
-    public void Show(int count,bool gpuRemoved=false,bool[] choice=null){
+    public void Show(int count,bool gpuRemoved=false,bool[] choice=null,Workshop build=null){
+        braid.SetColor("_BaseColor",sleeveColors[build?.cableColor??0]);
+        for(int i=0;i<4;i++){
+            bool active=i<(build?.RamCount??2)&&!(build!=null&&build.Working&&build.removed&&build.repairIndex==1+i&&i<2);
+            parts[3].GetChild(i).gameObject.SetActive(active);
+            upgrades[3].GetChild(i).gameObject.SetActive(active);
+        }
         glass.SetActive(count==9&&!gpuRemoved);
         for(int i=0;i<9;i++){
             bool installed=i<count&&!(gpuRemoved&&(i==6||i==8));
+            if(build!=null&&build.Working&&build.removed&&build.RepairPart!=3&&
+                (i==build.RepairPart||i==2&&build.RepairPart==5&&build.paste==0))installed=false;
             bool pro=upgrades[i]&&(choice==null||choice[i]);
             parts[i].gameObject.SetActive(installed&&!pro);
             if(upgrades[i])upgrades[i].gameObject.SetActive(installed&&pro);
@@ -157,7 +224,7 @@ internal sealed partial class Rig
         DisplayDust(null);
     }
     public void Tick(float center,bool menu,bool walk=false){
-        power=Mathf.MoveTowards(power,running?1:0,Time.deltaTime*3);
+        power=running?Mathf.MoveTowards(power,1,Time.deltaTime*3):0;
         material.SetFloat("_Power",power);
         rgb.SetColor("_EmissionColor",VirtualOS.LightColor(lighting,Time.time)*(running?power*3:0));
         if(power>0)foreach(var f in fans)if(f.rotor.gameObject.activeInHierarchy)
@@ -169,17 +236,20 @@ internal sealed partial class Rig
         if(benchView){
             h=(shelf?7.77f:6.58f)*Mathf.Max(1,1.76f/cam.aspect)/zoom;
             if(glassScrews)h=Mathf.Max(h,7.3f);
-            if(overview)h*=1.13f;
+            if(rearPanel)h=8.35f;
+            if(overview&&!rearPanel)h*=1.13f;
         }
         cam.transform.rotation=Quaternion.Euler(menu?10:7,0,0);
-        V anchor=V.up*2.31f;
+        V anchor=V.up*2.31f+new V(root.position.x,0,root.position.z);
         if(benchView){
             anchor+=new V(-.26f,.62f,0)*focus;
-            if(overview)anchor.x-=1.95f*(1-focus);
+            if(overview&&!rearPanel)anchor.x-=1.95f*(1-focus);
             anchor+=cam.transform.up*((viewCenter-.5f)*h);
         }
         cam.transform.position=anchor-cam.transform.forward*(h*.5f/Mathf.Tan(cam.fieldOfView*Mathf.Deg2Rad*.5f))+V.right*(.5f-center)*h*cam.aspect;
         FrameControls();
         UpdateLights();
+        UpdateCords();
+        FramePart();
     }
 }

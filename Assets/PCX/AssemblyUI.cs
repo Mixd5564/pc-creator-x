@@ -62,16 +62,37 @@ public partial class PCGame
     string Comparison(int index,bool high){
         var part=PartCatalog.Get(index,high);
         var other=PartCatalog.Get(index,!high);
+        if(index==3)return game.RamInfo;
         if(part==other)return part.specLine;
         int price=part.price-other.price,watts=part.Watts-other.Watts;
         return "К "+other.tier+"   "+(price>0?"+":"")+Money(price)+
             (watts==0?"":"   /   "+(watts>0?"+":"")+watts+" Вт");
     }
+    void RamControls(float y){
+        Btn("ОЗУ  × "+game.RamCount+"   ›",L,y+18,217,60,()=>{
+            game.CycleRam();Changed();
+        },false,true,22);
+        Txt(game.Channel,L,y+83,220,36,21,blue,1);
+        Txt(game.Dual?"+12% Bench3D":"Без бонуса",L,y+119,220,37,18,muted,1);
+    }
+    void CableButton(float x,float y,float width){
+        Btn("Оплётка · "+Workshop.Sleeves[game.cableColor],x,y,width,58,()=>{
+            game.CycleCable();if(game.localPC)home.Personal.cable=game.cableColor;Save();Draw();
+        },false,true,18).name="Оплётка";
+    }
     void RGBButton(float x,float y,float width,bool desktop){
+        if(desktop&&Modern){
+            var key=Key("",x,y,width,49,()=>OSChange(OS.CycleRGB),0xe5edf6,pen,true,18,1,8);
+            key.name="RGB";
+            Circle(15,14,21,0xffffff,1,key.transform).color=VirtualOS.LightColor(OS.rgbMode,Time.time);
+            Txt("RGB   "+OS.rgbMode,48,0,width-84,49,18,pen,1,TextAnchor.MiddleLeft,key.transform);
+            Icon(Symbol.Next,width-29,15,18,accent,key.transform);
+            return;
+        }
         int bg=desktop?0x213a59:ink;
         var b=Btn("",x,y,width,56,()=>{OS.CycleRGB();Save();Draw();});
         b.name="RGB";
-        b.GetComponent<Image>().color=C(bg);
+        if(desktop)b.GetComponent<Image>().color=C(bg);else CardSkin(b.GetComponent<Image>());
         Circle(14,15,26,0x71879f,1,b.transform);
         Circle(17,18,20,0xffffff,1,b.transform).color=VirtualOS.LightColor(OS.rgbMode,Time.time);
         Txt("RGB  "+OS.rgbMode,49,0,width-81,56,19,0xffffff,1,TextAnchor.MiddleLeft,b.transform);
@@ -83,22 +104,23 @@ public partial class PCGame
         info.name="Установлено";
         PreviewImage(part.Icon,9,7,78,info.transform);
         Txt("Установлено   /   "+part.tier,99,5,280,27,17,blue,1,TextAnchor.MiddleLeft,info.transform);
-        Txt(part.Title,99,30,279,30,21,white,1,TextAnchor.MiddleLeft,info.transform);
+        Txt(inspected==3?part.brand+" "+game.RamTitle(game.choice[3]):part.Title,99,30,279,30,21,white,1,TextAnchor.MiddleLeft,info.transform);
         Txt(Comparison(inspected,game.choice[inspected]),99,59,277,28,18,muted,1,TextAnchor.MiddleLeft,info.transform);
     }
     void PartOptions(float y){
-        float x=L+240,width=R-x;
+        float x=L+(game.localPC?301:240),width=R-x;
         var viewport=Panel(x,y+13,width,165,ink,0);
         viewport.raycastTarget=true;
         viewport.gameObject.AddComponent<RectMask2D>();
         var scroll=viewport.gameObject.AddComponent<ScrollRect>();
         scroll.horizontal=true;scroll.vertical=false;
         scroll.viewport=viewport.rectTransform;
-        int count=game.HasOption&&!pending?2:1;
+        int count=(game.localPC?PartCatalog.HasPro(upgradeSlot):game.HasOption)&&!pending?2:1;
         float stride=Mathf.Clamp(width/2,454,536);
-        scroll.content=Element("Полка",0,0,stride*count,165,viewport.transform);
+        int extras=game.localPC&&!pending?8:0;
+        scroll.content=Element("Полка",0,0,stride*count+extras*168,165,viewport.transform);
         void CardAt(int index,bool high){
-            var card=Card(high);
+            var card=game.localPC?UpgradeCard(high):Card(high);
             var rect=card.GetComponent<RectTransform>();
             rect.SetParent(scroll.content,false);
             rect.anchoredPosition=new Vector2(4+index*stride,-9);
@@ -107,29 +129,63 @@ public partial class PCGame
         }
         CardAt(0,pending&&pro);
         if(count==2)CardAt(1,true);
+        for(int i=0;i<extras;i++){
+            int id=(upgradeSlot+1+i)%9;
+            int units=home.Personal.Available(id,false)+home.Personal.Available(id,true);
+            var shortcut=Btn("",0,0,158,146,()=>{upgradeSlot=id;Draw();});
+            shortcut.name="Полка "+id;
+            var t=shortcut.GetComponent<RectTransform>();
+            t.SetParent(scroll.content,false);
+            t.anchoredPosition=new Vector2(count*stride+i*168,-9);
+            CardSkin(shortcut.GetComponent<Image>());
+            PreviewImage(PartCatalog.Get(id).Icon,32,1,92,t);
+            Txt(Workshop.Parts[id],4,92,150,48,16,white,1,TextAnchor.MiddleCenter,t);
+            if(units>0)Txt("×"+units,102,4,50,26,17,blue,1,TextAnchor.MiddleRight,t);
+        }
         if(pending){
-            Txt(comparing?Comparison(game.Part,pro):"Коснитесь зелёной метки",x+stride+9,y+34,width-stride-18,54,22,blue,1);
+            Txt(!game.localPC&&comparing?Comparison(game.Part,pro):"Коснитесь зелёного слота",x+stride+9,y+34,width-stride-18,54,22,blue,1);
             Btn("Изменить выбор",x+stride+9,y+98,width-stride-18,62,()=>{pending=comparing=false;notice="";Draw();});
         }
     }
+    Button UpgradeCard(bool high){
+        var pc=home.Personal;
+        var item=PartCatalog.Get(upgradeSlot,high);
+        string reason=pc.Problem(upgradeSlot,high);
+        bool ready=caseOpen&&reason=="";
+        var button=Btn("",0,0,410,143,()=>{
+            pro=high;pending=true;notice="";Draw();
+        },false,ready&&!pending);
+        button.name="Замена "+(high?1:0);
+        CardSkin(button.GetComponent<Image>());
+        var t=button.transform;
+        Tile(18,12,116,122,high?0x43325e:0x203851,1,t,13);
+        PreviewImage(item.Icon,24,12,104,t);
+        Txt(item.tier.ToUpperInvariant(),17,105,117,25,17,high?0xffbe82:0x93d4ff,2,TextAnchor.MiddleCenter,t);
+        Txt(item.Title,146,11,277,33,21,white,2,TextAnchor.MiddleLeft,t);
+        Txt(item.specLine,146,45,277,30,18,muted,1,TextAnchor.MiddleLeft,t);
+        Txt("На складе  × "+pc.Available(upgradeSlot,high),146,73,276,24,17,blue,1,TextAnchor.MiddleLeft,t);
+        Tile(145,102,260,32,ready?0x154e42:0x3c4659,1,t,8);
+        Txt(!caseOpen?"Откройте корпус":reason!=""?reason:pending?"В руках":upgradeSlot<2?"Выбрать плату и CPU":"Взять в руки",145,102,260,32,16,white,1,TextAnchor.MiddleCenter,t);
+        return button;
+    }
     Button Card(bool high){
         var item=PartCatalog.Get(game.Part,high);
-        string reason=game.Real?"":game.Problem(high);
+        string reason=game.Real&&!game.resale&&!game.Layout.Waiting(game.Part)?"":game.Problem(high);
         var button=Btn("",0,0,407,138,()=>{
             if(pending){comparing=!comparing;Draw();}
             else {comparing=false;Choose(high);}
         },false,reason=="");
+        CardSkin(button.GetComponent<Image>());
         button.name=high?"Деталь 2":"Деталь 1";
         var t=button.transform;
         int accent=high?0xffab5a:0x79cbff;
         Tile(17,12,119,120,high?0x463124:0x203851,1,t,14);
         PreviewImage(item.Icon,24,13,104,t);
         Txt(item.tier.ToUpperInvariant(),18,107,116,24,17,accent,2,TextAnchor.MiddleCenter,t);
-        Txt(item.Title,142,8,253,34,22,white,2,TextAnchor.MiddleLeft,t);
-        Txt(item.specLine,142,41,251,29,19,muted,1,TextAnchor.MiddleLeft,t);
-        Txt(item.year+" г.",142,71,95,26,18,muted,1,TextAnchor.MiddleLeft,t);
-        Txt(Money(item.price),288,86,104,42,25,white,2,TextAnchor.MiddleRight,t);
-        if(!game.Real){
+        Txt(game.Part==3?item.brand+" "+game.RamTitle(high):item.Title,142,8,253,34,22,white,2,TextAnchor.MiddleLeft,t);
+        Txt(game.Part==3?game.RamSpec(high):item.specLine,142,41,251,29,19,muted,1,TextAnchor.MiddleLeft,t);
+        Txt(game.resale?"× "+game.ShelfCount(game.Part,high):Money(game.Price(high)),288,86,104,42,25,white,2,TextAnchor.MiddleRight,t);
+        if(!game.Real||reason!=""){
             bool ok=reason=="";
             Tile(141,99,146,29,ok?0x164637:0x622932,1,t,9);
             Txt(ok?"Подходит":reason,144,99,140,29,17,ok?0x89ffca:0xffb4b6,1,TextAnchor.MiddleCenter,t);
@@ -137,9 +193,35 @@ public partial class PCGame
         return button;
     }
 
+    void RepairBar(float y){
+        bool defect=game.Hint||game.difficulty==AssemblyDifficulty.Standard&&inspected==game.RepairPart&&game.repairIndex==game.Suspect;
+        string label=defect?(game.Hint?"Неисправно · ":"Дефект · ")+Workshop.Components[game.Suspect]:game.Symptom;
+        Txt(label,L,y+10,R-L-677,78,22,defect?0xff916c:white,1);
+        void Select(int d){
+            game.repairIndex=(game.repairIndex+d+Workshop.Components.Length)%Workshop.Components.Length;
+            inspected=game.RepairPart;notice="";Draw();
+        }
+        ActionIcon("Предыдущая деталь",Symbol.Previous,R-646,y+18,60,()=>Select(-1));
+        Btn(Workshop.Components[game.repairIndex],R-578,y+16,248,65,()=>Select(0),false,true,20);
+        ActionIcon("Следующая деталь",Symbol.Next,R-320,y+18,60,()=>Select(1));
+        Btn("Снять",R-241,y+16,241,65,()=>{
+            if(game.BeginRepair(game.repairIndex))Changed();
+        },true,!OS.Busy,22);
+    }
     string Instruction(){
+        if(game.Repair){
+            string part=Workshop.Components[game.repairIndex];
+            switch(game.action){
+                case AssemblyAction.Detach:return "Снимите · "+part;
+                case AssemblyAction.Replace:
+                    string defect=game.difficulty==AssemblyDifficulty.Standard&&game.repairIndex==game.Suspect?"Дефект · ":"";
+                    return defect+(game.RepairPart==5?"Установите кулер":"Установите замену · "+part);
+                case AssemblyAction.UnlockRam:return "Откройте защёлку · "+part;
+                case AssemblyAction.LockRam:return "Закройте защёлку · "+part;
+            }
+        }
         if(game.Screwing){
-            string part=game.fastenerPart==Workshop.Glass?"стекла":new[]{"платы","","","","SSD","","GPU","БП"}[game.fastenerPart];
+            string part=game.fastenerPart==Workshop.Glass?"стекла":new[]{"платы","","","","SSD","кулера","GPU","БП"}[game.fastenerPart];
             return (game.Loosening?"Открутите":"Закрутите")+(game.ScrewCount==1?" винт ":" винты ")+part+" ("+game.ScrewProgress+"/"+game.ScrewCount+")";
         }
         if(game.Wiring){
@@ -174,18 +256,27 @@ public partial class PCGame
         };
         assemblyTouch.onTap=p=>{
             if(busy)return;
+            if(pending){if(rig.Hit(p)>=0)InsertSelected();return;}
+            if(game.localPC){
+                int slot=rig.Inspect(p);
+                if(slot>=0&&caseOpen){upgradeSlot=slot;notice="";Draw();}
+                return;
+            }
             if(!game.Cleaning&&rig.OnScreen(p)){PowerMonitor();return;}
             if(game.Cleaning&&game.action==AssemblyAction.Select)return;
-            if((!game.Cleaning&&!game.Hardware)||game.action==AssemblyAction.Paste)return;
+            if((!game.Cleaning&&!game.Hardware&&!game.Repair)||game.action==AssemblyAction.Paste)return;
             int index=rig.Hit(p);
             if(index<0){
                 if(game.Cleaning)return;
                 int hit=rig.Inspect(p);
+                if(game.Broken&&!game.Working&&hit>=0){
+                    game.repairIndex=hit switch {7=>0,3=>1+rig.InspectedStick,6=>3,5 or 1=>4,_=>game.repairIndex};
+                    inspected=hit;notice="";Draw();return;
+                }
                 if(hit!=inspected){inspected=hit;Draw();}
                 return;
             }
-            if(pending)Apply();
-            else if(game.action!=AssemblyAction.Select)StartCoroutine(Operate(index));
+            if(game.action!=AssemblyAction.Select)StartCoroutine(Operate(index));
         };
         assemblyTouch.onRelease=()=>{
             if(airGesture){StopSpray();Save();if(game.DustProgress>=.95f)Draw();return;}

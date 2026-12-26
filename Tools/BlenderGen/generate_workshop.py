@@ -3,7 +3,23 @@ from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import geometry as geo
-from geometry import box as b, round_part as disc, node, export
+from geometry import node, export
+
+# Thin decals and key caps only need their visible face at room scale.
+def b(mat,x,y,z,w,h,d,bevel=0):
+    if (h==12 and w==29) or mat.startswith('Print'):
+        if h<=min(w,d):
+            pts=[(x+i*w/2,y+h/2,z+j*d/2) for i,j in [(-1,-1),(-1,1),(1,1),(1,-1)]]
+        elif w<=d:
+            pts=[(x-w/2,y+i*h/2,z+j*d/2) for i,j in [(-1,-1),(-1,1),(1,1),(1,-1)]]
+        else:
+            pts=[(x+i*w/2,y+j*h/2,z-d/2) for i,j in [(-1,-1),(-1,1),(1,1),(1,-1)]]
+        geo.solid(mat,pts,[(3,2,1,0)])
+    else:
+        geo.box(mat,x,y,z,w,h,d,bevel if h==64 or w==710 or (bevel>=8 and min(w,h,d)>42) else 0)
+
+def disc(mat,center,r,depth,hole=0,axis='z',n=12):
+    geo.round_part(mat,center,r,depth,hole,axis,min(8,n))
 
 geo.OUT = geo.OUT.parent / 'Workshop'
 geo.OUT.mkdir(exist_ok=True)
@@ -71,7 +87,7 @@ for s in (-1,1):
     for j in range(2):
         x=s*(1960+j*110)
         disc(A if j==0 else S,(x,1615,-1700),32,4270,axis='z',n=10)
-        for z in range(-3600,401,800):
+        for z in range(-3600,401,1600):
             disc(C,(x,1615,z),44,36,axis='z',n=10)
     b(S,s*2369,-742,-1700,20,22,4380)
     b(S,s*1730,-742,-3823,1380,22,22)
@@ -117,7 +133,7 @@ def table(width, bench=False):
     b(A,0,-84,-350,width-45,12,8)
 
 
-table(1400,True)
+table(1350,True)
 node('ESDMat')
 b('Mat',0,2.8,-20,1170,5.6,580,2)
 for s in (-1,1):
@@ -157,16 +173,6 @@ b(S,385,421,300,250,24,24)
 disc(A,(500,421,300),25,36)
 b(C,252,408,300,164,50,135,12)
 b('Warm',252,379,300,136,9,110)
-# Compact test display on the left side of the ESD mat.
-node('TestMonitor')
-b(C,-449,15,-133,154,18,104,5)
-b(S,-449,82,-122,36,128,26,4)
-b(C,-449,195,-133,314,197,26,7)
-b(S,-449,101,-148,292,9,5)
-b(A,-318,101,-152,14,4,3)
-node('TestScreen')
-b('Ink',-449,200,-148,296,170,4)
-node('Body')
 # Solder station, LED readout, dial, iron and coiled holder
 b(C,382,56,-153,171,101,178,9)
 b(S,382,56,-245,152,85,11)
@@ -174,7 +180,7 @@ b('Warm',352,65,-252,63,29,4)
 disc(C,(427,57,-260),25,20)
 b(W,427,69,-271,4,14,3)
 b(S,547,20,-158,95,28,164,5)
-for j in range(6):
+for j in range(0,6,2):
     disc('Alloy',(547,65,-198+14*j),32,7,26,n=10)
 disc(A,(547,66,-236),19,110,n=10)
 disc(S,(547,66,-135),9,104,n=8)
@@ -216,28 +222,100 @@ b('Alloy',0,-6,0,13,12,5)
 b(C,0,-6,-2.7,7,3,.6)
 export('usb_drive')
 
-table(1370)
-b(C,-70,18,108,306,36,225,7)
-b(S,-70,144,133,56,238,54)
-b(C,-70,334,100,710,420,53,11)
-node('Screen')
-b('ScreenBlue',-70,334,71,678,385,7)
-node('Body')
-b(C,-68,12,-158,462,24,158,5)
-for j in range(4):
-    for i in range(13):
-        b(A if i==0 and j==3 else S,-272+i*34,29,-209+j*34,29,12,28)
-b(S,263,20,-154,74,40,118,16)
-b(C,505,191,122,186,382,406,14)
-for i in range(2):
-    disc(T,(505,98+168*i,-85),74,11,60,'z',20)
-    disc(S,(505,98+168*i,-85),19,11)
-b(L,505,347,-86,40,8,7)
+table(1330)
 b(C,-460,-453,30,300,680,600,6)
 for i in range(3):
     b(S,-460,-225-210*i,-282,288,198,26)
     b(C,-460,-170-210*i,-303,182,21,16)
 export('desk_terminal')
+
+# Freestanding displays, with the origin at the base.
+node('TestMonitor')
+b(C,0,9,0,154,18,104,5)
+b(S,0,82,11,36,128,26,4)
+b(C,0,195,0,314,197,26,7)
+b(S,0,101,-15,292,9,5)
+b(A,131,101,-19,14,4,3)
+node('TestScreen')
+b('Ink',0,200,-15,296,170,4)
+export('test_monitor')
+
+b(C,0,18,0,306,36,225,7)
+b(S,0,144,25,56,238,54)
+b(C,0,334,0,710,420,53,11)
+node('Screen')
+b('ScreenBlue',0,334,-29,678,385,7)
+export('personal_monitor')
+
+b(C,0,12,0,462,24,158,5)
+for j in range(4):
+    for i in range(13):
+        b(A if i==0 and j==3 else S,-204+i*34,29,-51+j*34,29,12,28)
+export('keyboard')
+b(S,0,20,0,74,40,118,16)
+b(C,0,40,27,5,4,56)
+b(A,0,42,16,10,7,22)
+export('mouse')
+
+# Both views share the same chassis. Keep interchangeable modules as separate nodes.
+def walk_fan(center,r,axis,suffix,light=True):
+    geo.round_part('RGB' if light else S,center,r,6,.83*r,axis,10)
+    geo.round_part(C,center,r*.28,9,axis=axis,n=6)
+    from math import tau, cos, sin
+    for j in range(7):
+        pts=[geo.radial(center,axis,r*k*cos(j*tau/7+a),r*k*sin(j*tau/7+a),0)
+             for k,a in ((.22,0),(.84,.24),(.81,.8),(.23,.48))]
+        geo.solid(S,pts,[(0,1,2,3)])
+
+geo.chassis(walk_fan,True)
+node('Board')
+b('PCB',-57,261,64,258,278,10)
+b(S,-64,288,53,60,62,12)
+b(C,-169,320,31,34,152,47)
+for i in range(3): b('Alloy',-57,132+19*i,50,187,8,11)
+node('CPU')
+b('Alloy',-64,288,41,38,38,6)
+node('SSD')
+b(C,-123,205,41,84,24,7)
+b(W,-125,205,37,48,14,2)
+node('Cooler')
+b('Alloy',-64,288,-5,114,115,91)
+for j in range(5): b(C,-64,247+j*20,-52,106,5,3)
+disc(S,(-64,288,-62),49,16,38,n=10)
+disc(C,(-64,288,-62),19,15,n=8)
+node('CoolerPro')
+b(C,-133,288,0,22,121,119)
+for i in range(4):
+    node('DIMM'+str(i))
+    b('Teal',14+i*16,296,29,11,139,49)
+    b('RGB',14+i*16,296,3,10,133,4)
+node('GPU')
+b('Carbon',-51,166,-4,279,45,161)
+b(S,-51,159,-86,274,10,4)
+b('RGB',-46,177,-88,189,4,3)
+node('GPUPro')
+b(S,99,166,-4,21,45,161)
+b(C,-51,136,-4,284,14,161)
+node('PSU')
+b(C,-112,64,-6,161,67,171)
+b(A,-116,64,-93,83,27,3)
+node('Leads')
+for i in range(3):
+    b('Carbon',88+i*9,244,34,7,93,12)
+    b('Carbon',79+i*9,200,2,7,10,68)
+export('tower')
+
+geo.box('Paper',0,61,0,167,122,120,4)
+export('part_box')
+
+b('Mat',0,2,0,1310,4,690)
+for side in (-1,1):
+    b(A,side*644,5,0,13,2,648)
+    b(A,0,5,side*319,1299,2,10)
+for j in range(8):
+    b(A,-545+j*153,5,269,87,2,9)
+b(S,0,220,393,1160,425,35,8)
+export('intake')
 
 # Local -X faces the aisle. Turn the left unit 180 degrees.
 for x in (-177,177):
@@ -253,9 +331,9 @@ for i in range(5):
         h=(180,300,233,325)[kind]
         b((C,T,S,C)[kind],0,y+18+h/2,z,342,h,284)
         b(('PrintGPU','PrintMB','PrintPSU','PrintCASE')[kind],-173,y+18+h/2,z,6,h-6,278)
-        b(W,0,y+h-30,z-143,127,33,3)
-        b(A,0,y+54,z+143,284,24,3)
+
 export('shelf_parts')
-total=sum(geo.counts.values())+geo.counts['desk_terminal']+geo.counts['shelf_parts']
+total=sum(geo.counts.values())+sum(geo.counts[k] for k in ('desk_terminal','shelf_parts','tower','keyboard','mouse'))+60
+total+=geo.counts['tower']+15*geo.counts['part_box']+560
 print('WORKSHOP TOTAL',total)
 assert total<=18000

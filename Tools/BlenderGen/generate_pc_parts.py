@@ -5,7 +5,7 @@ from math import cos, sin, tau
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from geometry import box, counts, export, node, prism, radial, round_part, solid
+from geometry import box, chassis, counts, export, node, prism, radial, round_part, solid
 
 def fan(center, r, axis='z', suffix='', light=True):
     round_part('Carbon', center, r, 10, .87*r, axis, 32)
@@ -25,49 +25,7 @@ def fan(center, r, axis='z', suffix='', light=True):
 
 C, A, P, K = 'Carbon', 'Alloy', 'PCB', 'Copper'
 node('Body')
-# Chassis. Feet touch the bench, tray face at z=78, glass inner face at -105.
-box(C,0,232,86,410,414,16,3)
-for s in (-1,1):
-    box(C,0,232+s*210,0,424,16,208,3)
-    box(A,0,232+s*210,-105,414,4,2)
-    if s>0:
-        box(C,202,232,0,14,410,196,2)
-    else:
-        box(C,-202,268,0,14,338,196,2)
-        for side in (-1,1):
-            box(C,-202,65,side*90,14,70,16,2)
-    for j in (-1,1):
-        box(C,s*170,7,j*75,48,14,36,3)
-for i in range(32):
-    box(A,-175+i*10,450.6,0,3,1,145)
-round_part('RGB',(174,451,-60),9,2,6,'y',20)
-box(C,0,103,0,390,6,194,1)
-box(C,146,65,-89,93,70,12,2)
-for i in range(10):
-    box(A,110+i*8,65,-96,2,43,2)
-for x in (-182,-54,68):
-    for y in (126,260,395):
-        round_part(K,(x,y,69),4,18,n=8)
-for i in range(3):
-    y = 99+132*i
-    for j in (-1,1):
-        for k in (-1,1):
-            round_part(A,(211,y+j*54,k*54),3,4,axis='x',n=8)
-    fan((216,y,0),60,'x','_Front'+str(i))
-for i in range(13):
-    box(C,224,232,-84+14*i,1,412,1)
-for i in range(19):
-    box(C,225,43+i*21,0,1,1,172)
-for s in (-1,1):
-    box(C,218,232,s*91,20,416,10,2)
-# Exhaust on rear wall
-fan((-188,343,-17),50,'x','_Rear',False)
-node('GlassPanel')
-box('Glass',0,232,-107,394,393,4,1)
-for side in (-1,1):
-    box('Ink',side*201,232,-107,9,421,5,1)
-    box('Ink',0,232+side*203,-107,394,13,5,1)
-box(A,-196,232,-110,1.3,390,1)
+chassis(fan)
 export('case_mid')
 
 # Board datum is the middle of the mounting plane (-57,261,60).
