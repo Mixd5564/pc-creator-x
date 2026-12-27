@@ -49,17 +49,30 @@ public static class PCModels
             var path=AssetDatabase.GUIDToAssetPath(guid);
             var t=(TextureImporter)AssetImporter.GetAtPath(path);
             bool wallpaper=path.Contains("/OS/")||path.Contains("/TV/")||path.EndsWith("/scorch.png");
-            bool normal=path.EndsWith("_normal.png");
-            t.textureType=normal?TextureImporterType.NormalMap:TextureImporterType.Default;
-            t.sRGBTexture=!normal;
-            t.mipmapEnabled=true;
-            t.wrapMode=wallpaper?TextureWrapMode.Clamp:TextureWrapMode.Repeat;
-            if(wallpaper)t.npotScale=TextureImporterNPOTScale.None;
+            bool normal=path.EndsWith("_normal.png",StringComparison.OrdinalIgnoreCase);
+            bool data=path.EndsWith("_Metallic.png")||path.EndsWith("_AO.png");
+            t.GetSourceTextureWidthAndHeight(out int width,out _);
+            var type=normal?TextureImporterType.NormalMap:TextureImporterType.Default;
+            var wrap=wallpaper?TextureWrapMode.Clamp:TextureWrapMode.Repeat;
             var android=t.GetPlatformTextureSettings("Android");
+            int size=width==1024?1024:512;
+            var format=!normal&&!t.DoesSourceTextureHaveAlpha()?TextureImporterFormat.ETC2_RGB4:TextureImporterFormat.ETC2_RGBA8;
+            int quality=normal&&size==1024?100:50;
+            if(t.textureType==type&&t.sRGBTexture==(!normal&&!data)&&t.mipmapEnabled&&!t.isReadable&&
+                t.wrapMode==wrap&&(!wallpaper||t.npotScale==TextureImporterNPOTScale.None)&&
+                (size!=1024||t.anisoLevel>=4)&&android.overridden&&android.maxTextureSize==size&&
+                android.format==format&&android.compressionQuality==quality)continue;
+            t.textureType=type;
+            t.sRGBTexture=!normal&&!data;
+            if(size==1024)t.anisoLevel=4;
+            t.mipmapEnabled=true;
+            t.wrapMode=wrap;
+            if(wallpaper)t.npotScale=TextureImporterNPOTScale.None;
             android.overridden=true;
-            android.maxTextureSize=512;
+            android.maxTextureSize=size;
+            android.compressionQuality=quality;
             t.isReadable=false;
-            android.format=!normal&&!t.DoesSourceTextureHaveAlpha()?TextureImporterFormat.ETC2_RGB4:TextureImporterFormat.ETC2_RGBA8;
+            android.format=format;
             t.SetPlatformTextureSettings(android);
             t.SaveAndReimport();
         }
@@ -72,14 +85,21 @@ public static class PCModels
         foreach(var name in SoundFX.Names){
             var audio=(AudioImporter)AssetImporter.GetAtPath("Assets/PCX/Resources/Audio/"+name+".wav");
             var settings=audio.defaultSampleSettings;
-            settings.compressionFormat=AudioCompressionFormat.PCM;
+            bool stream=SoundFX.Stream(name);
+            audio.forceToMono=!name.StartsWith("radio_");
+            audio.loadInBackground=stream;
+            settings.loadType=stream?AudioClipLoadType.Streaming:AudioClipLoadType.DecompressOnLoad;
+            settings.preloadAudioData=!stream;
+            settings.compressionFormat=AudioCompressionFormat.Vorbis;
+            settings.quality=stream?.56f:.7f;
             settings.sampleRateSetting=AudioSampleRateSetting.PreserveSampleRate;
             audio.defaultSampleSettings=settings;
+            audio.SetOverrideSampleSettings("Android",settings);
             audio.SaveAndReimport();
         }
         string folder=Folder;
         var shader=Shader.Find("Universal Render Pipeline/Lit");
-        Material Surface(string name,int rgb,float metal,float smooth,string albedo=null,string normal=null){
+        Material Surface(string name,int rgb,float metal,float smooth,string albedo=null,string normal=null,string set=null){
             string path=folder+name+".mat";
             var m=AssetDatabase.LoadAssetAtPath<Material>(path);
             if(!m){
@@ -89,6 +109,18 @@ public static class PCModels
             m.SetColor("_BaseColor",new Color32((byte)(rgb>>16),(byte)(rgb>>8),(byte)rgb,255));
             if(m.HasProperty("_Metallic"))m.SetFloat("_Metallic",metal);
             if(m.HasProperty("_Smoothness"))m.SetFloat("_Smoothness",smooth);
+            if(set!=null){
+                albedo??=set;
+                normal=set+"_normal";
+                m.SetTexture("_MetallicGlossMap",Resources.Load<Texture2D>("Textures/"+set+"_Metallic"));
+                m.SetTexture("_OcclusionMap",Resources.Load<Texture2D>("Textures/"+set+"_AO"));
+                m.EnableKeyword("_METALLICSPECGLOSSMAP");
+                m.EnableKeyword("_OCCLUSIONMAP");
+                m.DisableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
+                m.SetFloat("_SmoothnessTextureChannel",0);
+                m.SetFloat("_Smoothness",1);
+                m.SetFloat("_OcclusionStrength",.78f);
+            }
             if(albedo!=null)m.SetTexture("_BaseMap",Resources.Load<Texture2D>("Textures/"+albedo));
             if(normal!=null){
                 m.SetTexture("_BumpMap",Resources.Load<Texture2D>("Textures/"+normal));
@@ -97,23 +129,30 @@ public static class PCModels
             EditorUtility.SetDirty(m);
             return m;
         }
-        Surface("Carbon",0x283345,.42f,.38f,null,"carbon_normal");
-        Surface("PCB",0xffffff,.04f,.19f,"pcb_albedo","pcb_normal");
-        Surface("Alloy",0xaebed2,.64f,.46f,null,"brushed_metal_normal");
-        Surface("IHS",0xffffff,.48f,.36f,"ihs","brushed_metal_normal");
-        Surface("Gold",0xf5bd4b,.72f,.42f);
-        Surface("FlashLabel",0xffffff,.08f,.23f,"flash_label");
-        Surface("Copper",0xd79853,.53f,.45f);
+        Surface("Carbon",0x283345,.42f,.38f,set:"carbon");
+        Surface("Powder",0x364355,.32f,.34f,set:"powder");
+        Surface("Vent",0x495567,.5f,.32f,set:"vent");
+        Surface("PCB",0xffffff,.04f,.19f,"pcb_albedo",set:"pcb");
+        Surface("Alloy",0xaebed2,.64f,.46f,set:"brushed_metal");
+        Surface("IHS",0xffffff,.48f,.36f,set:"ihs");
+        Surface("Gold",0xffce65,.72f,.42f,set:"brushed_metal");
+        Surface("FlashLabel",0xffffff,.08f,.23f,set:"flash_label");
+        Surface("Copper",0xf89a58,.53f,.45f,set:"brushed_metal");
         var rgb=Surface("RGB",0x18394a,0,.32f);
         rgb.EnableKeyword("_EMISSION");
         rgb.SetColor("_EmissionColor",new Color(.06f,1.8f,3));
         rgb.globalIlluminationFlags=MaterialGlobalIlluminationFlags.RealtimeDirectEmission;
         var glass=Surface("Glass",0x73a3bf,.19f,.86f);
-        glass.SetColor("_BaseColor",new Color32(62,110,148,34));
+        glass.SetColor("_BaseColor",new Color32(31,65,91,19));
         glass.SetFloat("_Surface",1);
         glass.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
         glass.SetOverrideTag("RenderType","Transparent");
-        glass.SetFloat("_SrcBlend",(float)BlendMode.SrcAlpha);
+        // Lit premultiplies only diffuse, preserving Fresnel reflections at grazing angles.
+        glass.EnableKeyword("_ALPHAPREMULTIPLY_ON");
+        glass.SetFloat("_BlendModePreserveSpecular",1);
+        glass.SetFloat("_Metallic",0);
+        glass.SetFloat("_Smoothness",.96f);
+        glass.SetFloat("_SrcBlend",(float)BlendMode.One);
         glass.SetFloat("_DstBlend",(float)BlendMode.OneMinusSrcAlpha);
         glass.SetFloat("_DstBlendAlpha",(float)BlendMode.OneMinusSrcAlpha);
         glass.SetFloat("_ZWrite",0);
@@ -122,32 +161,29 @@ public static class PCModels
         Surface("Compound",0xdce9ee,0,.13f);
         Surface("Amber",0xff7822,.16f,.36f);
         folder=Room;
-        Surface("Ink",0x18202d,.24f,.32f);
-        Surface("Steel",0x4c6076,.35f,.4f);
-        Surface("Teal",0x225465,.18f,.31f);
+        Surface("Ink",0x18202d,.24f,.32f,set:"plastic");
+        Surface("Steel",0x4c6076,.35f,.4f,set:"plastic");
+        Surface("Teal",0x225465,.18f,.31f,set:"powder");
         Surface("Paper",0xcbd6d6,0,.2f);
-        Surface("PSULabel",0xffffff,0,.29f,"psu");
-        void Finish(string id,float metal,float smooth,string map){
-            var m=Surface(id,0xffffff,metal,smooth,map,map+"_normal");
-            m.SetFloat("_SmoothnessTextureChannel",1);
-            m.EnableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
-        }
-        Finish("Skin",0,.24f,"skin");
+        Surface("PSULabel",0xffffff,0,.29f,set:"psu");
+        var skin=Surface("Skin",0xffffff,0,.24f,"skin","skin_normal");
+        skin.SetFloat("_SmoothnessTextureChannel",1);
+        skin.EnableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
         Surface("Cuff",0x51677e,0,.14f,null,"linen_normal");
         Surface("Nail",0xe3a38b,0,.19f);
         Surface("Sleeve",0x33465a,0,.16f,null,"linen_normal");
         Surface("Landscape",0xffffff,0,.14f,"landscape");
-        Finish("Keys",0,.32f,"keycaps");
-        Finish("Linen",0,.14f,"linen");
-        Finish("Ash",0,.36f,"ash");
-        Finish("Enamel",.38f,.64f,"enamel");
-        Surface("Throw",0xe99351,0,.15f,null,"linen_normal");
-        Surface("Sage",0x698f84,.12f,.31f,null,"enamel_normal");
-        Finish("Oak",0,.33f,"wood_top");
-        Finish("Mat",0,.18f,"esd_mat");
-        Finish("Floor",0,.22f,"concrete_floor");
-        Finish("Wall",0,.13f,"painted_wall");
-        Finish("Peg",.25f,.31f,"pegboard");
+        Surface("Keys",0xffffff,0,.32f,set:"keycaps");
+        Surface("Linen",0xffffff,0,.14f,set:"linen");
+        Surface("Ash",0xffffff,0,.36f,set:"ash");
+        Surface("Enamel",0xffffff,.38f,.64f,set:"enamel");
+        Surface("Throw",0xffffff,0,.15f,"throw",set:"linen");
+        Surface("Sage",0x698f84,.12f,.31f,set:"enamel");
+        Surface("Oak",0xffffff,0,.33f,set:"wood_top");
+        Surface("Mat",0xffffff,0,.18f,set:"esd_mat");
+        Surface("Floor",0xffffff,0,.22f,set:"concrete_floor");
+        Surface("Wall",0xffffff,0,.13f,set:"painted_wall");
+        Surface("Peg",0xffffff,.25f,.31f,set:"pegboard");
         void Glow(string id,Color emission,string image=null){
             var m=Surface(id,0x354153,0,.25f,image);
             m.SetColor("_EmissionColor",emission);
@@ -158,9 +194,9 @@ public static class PCModels
         }
         Glow("Ceiling",new Color(2.6f,3.1f,3.6f));
         Glow("Shade",new Color(3.2f,.78f,.21f));
-        Glow("Neon",new Color(.06f,2.4f,4.7f));
+        Glow("Neon",new Color(.016f,.49f,1.95f));
         Glow("Sunset",Color.white*1.25f,"sunset");
-        Glow("TaskBulb",new Color(4.5f,1.8f,.55f));
+        Glow("TaskBulb",new Color(3.2f,1.35f,.48f));
         Glow("Warm",new Color(3.2f,1.48f,.44f));
         Surface("Schematic",0xffffff,0,.2f,"assembly_chart");
         foreach(string kind in new[]{"GPU","MB","PSU","CASE"})
@@ -253,8 +289,8 @@ public static class PCModels
         }
         // 460 square decimetres / smallest mouse footprint, plus 32 loose components.
         int peak=total+ghost+hands+LoosePart.DetailBudget+504*14+256; // steam, mail glyph and damage overlay
-        if(peak>100000)throw new Exception("Workshop triangle limit exceeded");
-        Debug.Log($"PASS workshop materials, UV and triangle budget {total}/100000, with hands, ghost, HD inventory and distance meshes {peak}/100000");
+        if(peak>150000)throw new Exception("Workshop triangle limit exceeded");
+        Debug.Log($"PASS workshop materials, UV and triangle budget {total}/150000, with hands, ghost, HD inventory and distance meshes {peak}/150000");
     }
 
     public static void Validate(){

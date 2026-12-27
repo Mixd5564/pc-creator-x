@@ -37,8 +37,8 @@ public static class Factory
         PlayerSettings.productName = "PC Creator X";
         PlayerSettings.companyName = "PC Creator Mobile";
         AppIcon();
-        PlayerSettings.bundleVersion = "0.6.0";
-        PlayerSettings.Android.bundleVersionCode = 6;
+        PlayerSettings.bundleVersion = "0.7.0";
+        PlayerSettings.Android.bundleVersionCode = 7;
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.pccreatormobile.pccreatorx");
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
         PlayerSettings.allowedAutorotateToPortrait = false;
@@ -92,9 +92,22 @@ public static class Factory
         Garage.Ambient(1,UnityEngine.Object.FindAnyObjectByType<ReflectionProbe>());
         var profile=AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/PCX/Grade.asset");
         if(!profile.TryGet(out Bloom bloom))throw new Exception("Missing workshop Bloom");
-        bloom.intensity.Override(.22f);
-        bloom.threshold.Override(1.05f);
-        bloom.highQualityFiltering.Override(false);
+        T Effect<T>() where T:VolumeComponent{
+            if(!profile.TryGet(out T effect)){
+                effect=profile.Add<T>();
+                AssetDatabase.AddObjectToAsset(effect,profile);
+                EditorUtility.SetDirty(profile);
+            }
+            EditorUtility.SetDirty(effect);
+            return effect;
+        }
+        Effect<Tonemapping>().mode.Override(TonemappingMode.ACES);
+        Effect<ColorAdjustments>().contrast.Override(9);
+        Effect<Vignette>().intensity.Override(.14f);
+        bloom.intensity.Override(.31f);
+        bloom.scatter.Override(.65f);
+        bloom.threshold.Override(1.3f);
+        bloom.highQualityFiltering.Override(true);
         EditorUtility.SetDirty(bloom);
         var probe=UnityEngine.Object.FindAnyObjectByType<ReflectionProbe>();
         if(!probe)probe=new GameObject("Workshop reflections",typeof(ReflectionProbe)).GetComponent<ReflectionProbe>();
@@ -102,7 +115,7 @@ public static class Factory
         probe.center=Vector3.zero;
         probe.size=new Vector3(76,27,64);
         probe.boxProjection=true;
-        probe.resolution=128;
+        probe.resolution=256;
         probe.farClipPlane=100;
         probe.mode=ReflectionProbeMode.Custom;
         probe.customBakedTexture=AssetDatabase.LoadAssetAtPath<Cubemap>(ProbePath);
@@ -136,7 +149,7 @@ public static class Factory
         Checks.Rules();
         Setup();
         Directory.CreateDirectory("Builds");
-        var report = BuildPipeline.BuildPlayer(new[]{ScenePath},"Builds/PC-Creator-X-0.6.0.apk",BuildTarget.Android,BuildOptions.None);
+        var report = BuildPipeline.BuildPlayer(new[]{ScenePath},"Builds/PC-Creator-X-0.7.0.apk",BuildTarget.Android,BuildOptions.None);
         if(report.summary.result!=BuildResult.Succeeded) throw new Exception("APK failed");
         Debug.Log("APK verified by Unity " + report.summary.totalSize);
     }

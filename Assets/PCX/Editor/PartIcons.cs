@@ -42,7 +42,12 @@ public static class PartIcons
             RenderSettings.ambientLight=new Color(.73f,.8f,.93f);
             var models=new System.Collections.Generic.List<GameObject>(Resources.LoadAll<GameObject>("Models/PC"));
             foreach(var id in Hands.Catalog)models.Add(Resources.Load<GameObject>("Models/Workshop/"+Carryable.Models[Carryable.Base(id)]));
-            foreach(var prefab in models){
+            var badges=new Texture2D(2,2);
+            badges.LoadImage(File.ReadAllBytes("Tools/BlenderGen/icon_labels.png"));
+            var catalog=PartCatalog.All;
+            for(int n=-models.Count;n<catalog.Length;n++){
+                var part=n<0?null:catalog[n];
+                var prefab=n<0?models[n+models.Count]:Resources.Load<GameObject>("Models/PC/"+part.modelKey);
                 var obj=Object.Instantiate(prefab);
                 string id=prefab.name;
                 foreach(var t in obj.GetComponentsInChildren<Transform>())t.gameObject.layer=layer;
@@ -56,6 +61,25 @@ public static class PartIcons
                 if(id.StartsWith("psu"))view=Quaternion.Euler(23,36,0);
                 if(id=="ssd_m2"||id=="cpu")view=Quaternion.Euler(28,-16,-23);
                 if(id=="socket_latch")view=Quaternion.Euler(18,-30,45);
+                if(part!=null){
+                    view*=Quaternion.Euler(0,n%3*7-7,(n%5-2)*4);
+                    Color tint=part.brand switch {
+                        "AMD"=>new Color(.98f,.15f,.11f),"Intel"=>new Color(.19f,.53f,1),
+                        "NVIDIA"=>new Color(.48f,.83f,.15f),_=>Color.HSVToRGB(n*.177f%1,.68f,.9f)
+                    };
+                    foreach(var r in obj.GetComponentsInChildren<MeshRenderer>()){
+                        var materials=r.sharedMaterials;
+                        for(int i=0;i<materials.Length;i++){
+                            string mat=materials[i].name;
+                            if(mat=="Glass"||mat=="Copper"||mat=="Gold"||mat=="Ink")continue;
+                            var properties=new MaterialPropertyBlock();
+                            properties.SetColor("_BaseColor",mat=="Alloy"||mat=="IHS"?Color.Lerp(tint,Color.white,.58f):
+                                mat=="Carbon"?Color.Lerp(tint,Color.black,.72f):tint);
+                            if(mat=="RGB")properties.SetColor("_EmissionColor",tint*2);
+                            r.SetPropertyBlock(properties,i);
+                        }
+                    }
+                }
                 cam.transform.rotation=view;
                 key.transform.rotation=view*Quaternion.Euler(26,24,0);
                 var bounds=new Bounds();
@@ -77,6 +101,15 @@ public static class PartIcons
                 Graphics.Blit(rt,small);
                 RenderTexture.active=small;
                 image.ReadPixels(new Rect(0,0,128,128),0,0);
+                if(part!=null){
+                    var pix=image.GetPixels32();
+                    for(int y=127;y>=0;y--)for(int x=0;x<128;x++){
+                        int u=(int)((x-64)*1.32f+64),v=(int)((y-77)*1.32f+64);
+                        image.SetPixel(x,y,y<32?badges.GetPixel(n%8*128+x,480-n/8*32+y):
+                            u>=0&&u<128&&v>=0&&v<128?pix[v*128+u]:Color.clear);
+                    }
+                    id=part.iconKey;
+                }
                 image.Apply();
                 string path=Folder+id+".png";
                 File.WriteAllBytes(path,image.EncodeToPNG());
@@ -90,6 +123,7 @@ public static class PartIcons
                 importer.SaveAndReimport();
                 Debug.Log("Rendered icon "+id);
             }
+            Object.DestroyImmediate(badges);
             cam.targetTexture=null;
         }finally{
             RenderTexture.active=old;

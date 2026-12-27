@@ -9,11 +9,11 @@ public enum AssemblyAction {
 
 public partial class Workshop
 {
-    public const int FirstYear=2008,LastStartYear=2015,DaysPerYear=12;
+    public const int FirstYear=2008,LastStartYear=2026,DaysPerYear=12;
     static readonly string[] Months={"Янв","Фев","Мар","Апр","Май","Июн","Июл","Авг","Сен","Окт","Ноя","Дек"};
     public int startYear=FirstYear;
     public bool started;
-    public int CurrentYear=>Math.Max(FirstYear,startYear)+(day-1)/DaysPerYear;
+    public int CurrentYear=>PartCatalog.Era(startYear);
     public string Calendar=>Months[(day-1)%DaysPerYear*12/DaysPerYear]+" "+CurrentYear;
     public bool Started=>started||job>=0||done>0||room>0||debt>0||balance!=1300;
 
@@ -29,9 +29,10 @@ public partial class Workshop
     public int RamCount=>sticks==1||sticks==4?sticks:2;
     public bool Dual=>RamCount>=2;
     public string Channel=>Dual?"Двухканал":"Одноканал";
-    public string RamSpec(bool high)=>RamCount+" × "+(high?16:8)+" ГБ · DDR5";
-    public string RamTitle(bool high)=>RamCount*(high?16:8)+" ГБ"+(high?" RGB":"");
-    public string RamInfo=>localPC&&Personal.Original(3)?"2 × 2 ГБ DDR2 · Двухканал":RamCount+" × "+(choice[3]?16:8)+" ГБ · "+Channel;
+    PartInfo RamKit(bool high)=>localPC||step>3?Selected(3):Candidate(3,high);
+    public string RamSpec(bool high)=>Catalog?RamKit(high).specLine:RamCount+" × "+(high?16:8)+" ГБ · DDR5";
+    public string RamTitle(bool high)=>Catalog?RamKit(high).name:RamCount*(high?16:8)+" ГБ"+(high?" RGB":"");
+    public string RamInfo=>Catalog?Selected(3).specLine+" · "+Channel:localPC&&Personal.Original(3)?"2 × 2 ГБ DDR2 · Двухканал":RamCount+" × "+(choice[3]?16:8)+" ГБ · "+Channel;
     public void CycleCable()=>cableColor=(cableColor+1)%Sleeves.Length;
     public void CycleRam(){
         if(job==0&&step==3&&action==AssemblyAction.Select)sticks=RamCount==1?2:RamCount==2?4:1;
@@ -181,7 +182,7 @@ public partial class Workshop
     void RemovePaidPart(){
         step--;
         if(job==0&&step==4){int wires=os.unplugged;os=VirtualOS.ForJob(0,0);os.unplugged=wires;}
-        int price=Cost(choice[Part]);
+        int price=Catalog&&!legacyOrder&&LoosePart.Supported(Part)?(sandbox?0:UnitPrice(Selected(Part))):Cost(choice[Part]);
         if((fromStock&(1<<Part))!=0)ReturnStock(Part);
         else if(resale)MoveStock(Part,choice[Part],1);
         else {balance+=price;spent-=price;}
@@ -205,9 +206,9 @@ public sealed class CareerProgress
         if(!career.sandbox)MaxUnlockedYear=Math.Max(MaxUnlockedYear,career.CurrentYear);
     }
     public void Save()=>PlayerPrefs.SetInt(key,MaxUnlockedYear);
-    public bool Unlocked(int year)=>year>=Workshop.FirstYear&&year<=Workshop.LastStartYear&&year<=MaxUnlockedYear;
+    public bool Unlocked(int year)=>Array.IndexOf(PartCatalog.Years,year)>=0&&year<=MaxUnlockedYear;
     public Workshop Start(int year,AssemblyDifficulty mode){
         if(!Unlocked(year))throw new ArgumentOutOfRangeException(nameof(year));
-        return new Workshop{started=true,startYear=year,difficulty=mode};
+        return new Workshop{started=true,startYear=year,difficulty=mode,balance=Workshop.Capital(mode)}.EnableCatalog();
     }
 }

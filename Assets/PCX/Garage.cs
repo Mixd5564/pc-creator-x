@@ -70,7 +70,7 @@ public static class Garage
         foreach(int side in new[]{-1,1}){
             mesh.origin=new V(.39f*side,0,0);
             mesh.rotation=Quaternion.Euler(0,0,side*36);
-            mesh.Box(0,0,0,1.12f,.29f,.19f,0xff9638);
+            mesh.Box(0,0,0,1.12f,.29f,.19f,0x38bdf8);
         }
         var mat=new Material(Resources.Load<Material>("Models/PC/RGB"));
         mat.SetColor("_BaseColor",new Color(.72f,.24f,.02f));
@@ -81,13 +81,13 @@ public static class Garage
     }
     public static void Ambient(float day,ReflectionProbe probe){
         if(RenderSettings.sun){
-            RenderSettings.sun.intensity=Mathf.Lerp(.04f,1.12f,day);
-            RenderSettings.sun.color=Color.Lerp(new Color(.37f,.52f,1),new Color(.92f,.96f,1),day);
+            RenderSettings.sun.intensity=Mathf.Lerp(.36f,1.12f,day);
+            RenderSettings.sun.color=Color.Lerp(new Color(.61f,.73f,1),new Color(.92f,.96f,1),day);
         }
         RenderSettings.ambientMode=AmbientMode.Trilight;
-        RenderSettings.ambientIntensity=Mathf.Lerp(.1f,1,day);
-        RenderSettings.ambientSkyColor=Color.Lerp(new Color(.09f,.12f,.25f),new Color(.55f,.65f,.79f),day);
-        RenderSettings.ambientEquatorColor=Color.Lerp(new Color(.045f,.058f,.12f),new Color(.42f,.48f,.55f),day);
+        RenderSettings.ambientIntensity=Mathf.Lerp(.18f,1,day);
+        RenderSettings.ambientSkyColor=Color.Lerp(new Color(.21f,.27f,.41f),new Color(.55f,.65f,.79f),day);
+        RenderSettings.ambientEquatorColor=Color.Lerp(new Color(.11f,.15f,.23f),new Color(.42f,.48f,.55f),day);
         RenderSettings.ambientGroundColor=Color.Lerp(new Color(.029f,.025f,.055f),new Color(.33f,.28f,.25f),day);
         RenderSettings.reflectionIntensity=Mathf.Lerp(.035f,.72f,day);
         if(probe)probe.intensity=Mathf.Lerp(.065f,1,day);
@@ -140,14 +140,15 @@ public static class Garage
             lamp.shadows=LightShadows.None;
             return lamp;
         }
+        Lamp("Moonlight",new V(-31,5,-10),new Color(.5f,.69f,1),36,107);
         var overhead=Lamp("Overhead",new V(0,14,-24),new Color(.83f,.92f,1),52,245);
-        var task=Lamp("Task",new V(1.28f,5.13f,2.75f),new Color(1,.69f,.35f),14,128);
+        var task=Lamp("Task",new V(1.28f,5.13f,2.75f),new Color(1,.69f,.35f),14,84);
         task.type=LightType.Spot;
         task.spotAngle=108;
         task.innerSpotAngle=64;
         task.transform.rotation=Quaternion.LookRotation(new V(-1.28f,-5.13f,-3.5f));
         var floor=Lamp("Reading",new V(-26.2f,5,-52.3f),new Color(1,.65f,.33f),30,177);
-        var strip=Lamp("Neon",new V(0,11,-.5f),new Color(.13f,.58f,1),27,84);
+        var strip=Lamp("Neon",new V(-2,10.8f,-3.2f),new Color(.13f,.58f,1),36,123);
         void Switch(string id,string label,float x,float z,float yaw,params Light[] lamps){
             var t=Place("light_switch",x,z);
             t.localPosition+=V.up*5.7f;

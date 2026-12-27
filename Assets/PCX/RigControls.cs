@@ -43,7 +43,7 @@ internal sealed partial class Rig
         for(int i=0;i<targets.Length;i++){
             var hit=new GameObject("Assembly target").AddComponent<SphereCollider>();
             hit.transform.SetParent(root,false);
-            hit.isTrigger=true;hit.radius=.36f;
+            hit.isTrigger=true;hit.radius=.45f;
             targets[i]=hit;
             var dot=Load("paste",hit.transform,V.zero);
             glow[i]=dot.GetComponentInChildren<Renderer>();
@@ -57,7 +57,14 @@ internal sealed partial class Rig
         parts[2].GetChild(0).localScale=new V(radius,radius,1)*10;
         if(targetCount>0)glow[0].enabled=progress==0;
     }
+    V driveScrew=Mounts[4];
+    V Fastener(int index)=>index==4?driveScrew:Mounts[index];
     public void Controls(Workshop w,bool interactive,bool pending,bool error,int upgradeSlot){
+        var drive=w?.Catalog==true?(w.pick?.Index==4?w.pick:w.Selected(4)):null;
+        bool sata=drive!=null&&!drive.m2;
+        drivePoint=sata?new V(1.37f,2.2f,-.55f):Slots[4];
+        driveScrew=!sata?Mounts[4]:drive.modelKey=="drive_hdd"?new V(181,252,-52):new V(176,244,-42);
+        if(sata){drivePoint+=DriveMount(drive)*.01f;driveScrew+=DriveMount(drive);}
         foreach(var hit in targets)hit.gameObject.SetActive(false);
         targetCount=0;
         bool glassView=interactive&&w!=null&&w.Screwing&&w.fastenerPart==Workshop.Glass;
@@ -84,7 +91,7 @@ internal sealed partial class Rig
             if(real&&w.Screwing&&group==w.fastenerPart)
                 fitted=w.Loosening!=((w.screwMask&(1<<(i-System.Array.IndexOf(Groups,group))))!=0);
             screws[i].gameObject.SetActive(fitted);
-            screws[i].localPosition=Mounts[i]*.01f;
+            screws[i].localPosition=Fastener(i)*.01f;
             screws[i].localRotation=ScrewRotation(i);
         }
         bool wiring=real&&w.Wiring;
@@ -115,9 +122,9 @@ internal sealed partial class Rig
         if(w.Screwing){
             int start=System.Array.IndexOf(Groups,w.fastenerPart);
             for(int i=0;i<w.ScrewCount;i++)
-                if((w.screwMask&(1<<i))==0)Point(i,Mounts[start+i]*.01f);
+                if((w.screwMask&(1<<i))==0)Point(i,Fastener(start+i)*.01f);
         }else if(wiring)Point(0,Ports[2*w.wire+(w.portSelected?1:0)]*.01f);
-        else if(slot)Point(0,Slots[w.localPC?upgradeSlot:w.Repair?2:w.Part]);
+        else if(slot)Point(0,SlotPoint(w.localPC?upgradeSlot:w.Repair?2:w.Part));
         else if(w.Repair&&(w.action==AssemblyAction.Detach||w.action==AssemblyAction.Replace||
             w.action==AssemblyAction.UnlockRam||w.action==AssemblyAction.LockRam))
             Point(0,RepairPoint(w.repairIndex)+(w.action==AssemblyAction.UnlockRam||w.action==AssemblyAction.LockRam?V.up*.74f:V.zero));
@@ -152,7 +159,7 @@ internal sealed partial class Rig
             var dot=glow[i].transform;
             dot.position=V.Lerp(targets[i].transform.position,cam.transform.position,.21f);
             dot.rotation=cam.transform.rotation;
-            dot.localScale=V.one*(slot?13:9);
+            dot.localScale=V.one*(slot?14:10)*(1+.065f*Mathf.Sin(Time.unscaledTime*4));
         }
     }
     public int Hit(Vector2 pos){
@@ -164,7 +171,7 @@ internal sealed partial class Rig
             Vector2 point=cam.WorldToScreenPoint(hit.transform.position);
             float d=Vector2.Distance(pos,point);
             float radius=Vector2.Distance(point,cam.WorldToScreenPoint(hit.transform.position+cam.transform.right*hit.radius));
-            if(d<=Mathf.Max(radius,24)&&d<distance){best=i;distance=d;}
+            if(d<=Mathf.Max(radius,cam.pixelHeight*.053f)&&d<distance){best=i;distance=d;}
         }
         return best;
     }
@@ -182,7 +189,7 @@ internal sealed partial class Rig
                 screw.gameObject.SetActive(true);
                 float travel=w.Loosening?f:1-f;
                 screw.localRotation=ScrewRotation(n)*Quaternion.Euler(0,0,travel*720);
-                screw.localPosition=Mounts[n]*.01f-ScrewRotation(n)*V.forward*(travel*.23f);
+                screw.localPosition=Fastener(n)*.01f-ScrewRotation(n)*V.forward*(travel*.23f);
                 DriverAt(screw);
             }else if(w.action==AssemblyAction.RemoveGlass||w.action==AssemblyAction.InstallGlass){
                 panelTravel=w.action==AssemblyAction.RemoveGlass?f:1-f;

@@ -1,4 +1,4 @@
-"""Deterministic, periodic 512px maps. Run with Blender's bundled NumPy."""
+"""Deterministic, periodic 512px and 1024px maps. Run with Blender's bundled NumPy."""
 import struct
 import zlib
 from pathlib import Path
@@ -16,7 +16,7 @@ def save(name, pixels):
         return struct.pack('>I',len(data))+tag+data+struct.pack('>I',zlib.crc32(tag+data))
     data = np.clip(pixels,0,255).astype('uint8')
     raw = b''.join(bytes([0])+row.tobytes() for row in data)
-    header = struct.pack('>IIBBBBB',n,n,8,6 if data.shape[2]==4 else 2,0,0,0)
+    header = struct.pack('>IIBBBBB',data.shape[1],data.shape[0],8,6 if data.shape[2]==4 else 2,0,0,0)
     (out/(name+'.png')).write_bytes(bytes.fromhex('89504e470d0a1a0a')+
         chunk(b'IHDR',header)+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b''))
 
@@ -44,8 +44,7 @@ def tint(rgb,grain):
 
 
 grain = noise(n,n)
-pcb = tint([23,65,66],grain*2)
-height = np.zeros_like(grain)
+
 
 font=dict(zip('GPUMBSCAER0123456789',[
  '744557','755744','555557','577555','655656','744117','744447','257555','744747','655654',
@@ -58,47 +57,12 @@ def label(img,text,u,v,k,color):
                     a,b=u+(4*j+col)*k,v+row*k
                     img[b:b+k,a:a+k]=color
 
-for i in range(48):
-    line=(x-int(rng.integers(n)))%n
-    row=(i*11+np.clip(line-70,0,58)*(1 if i//6%2 else -1))%n
-    d=(y-row+n/2)%n-n/2
-    trace=(abs(d)<=1)&(line<237)
-    pcb[trace]=[171,107,54] if i%3==0 else [57,127,110]
-    height[trace]=.23
-    via=(line-237)**2+d*d
-    pcb[via<30]=[236,183,92]
-    height[via<30]=.48
-    pcb[via<6]=[16,28,32]
-for i in range(32):
-    a,b=i%4*128+int(rng.integers(8,72)),i//4*64+8
-    pcb[b:b+22,a:a+38]=[224,241,226]
-    pcb[b+2:b+20,a+2:a+36]=[13,47,45]
-    pcb[b+5:b+17,a+5:a+33]=[199,190,154]
-    pcb[b+4:b+18,a+11:a+27]=[28,30,34]
-    height[b+5:b+17,a+5:a+33]=.76
-    height[b+4:b+18,a+11:a+27]=1.4
-    label(pcb,('R' if i%2 else 'C')+str(10+i),a,b+25,2,[238,246,230])
-save('pcb_albedo',pcb)
-normal('pcb_normal',height)
-normal('brushed_metal_normal',noise(6,n)*.23+noise(24,152)*.08+grain*.022)
-warp=((x//12+y//12)%4<2)
-strand=np.where(warp,x,y)
-normal('carbon_normal',.83*np.sin((strand%12+.5)*np.pi/12)+.09*np.cos(strand*np.pi/2)+grain*.02)
-wear=np.maximum(0,noise(18,19)+grain*.26-1)
-def surface(name,rgb,value,relief):
-    save(name,np.dstack((tint(rgb,value+wear*9),np.clip(210+value*1.6-wear*48,70,255))))
-    normal(name+'_normal',relief+grain*.035-wear*.09)
-grid=((x%64<2)|(y%64<2))
-ticks=((x%16==0)&(y%64<9))|((y%16==0)&(x%64<9))
-surface('esd_mat',[30,51,60],grain*2+grid*26+ticks*38,grid*.08)
-seam=(x<3)|(y<3)
-surface('painted_wall',[154,171,182],grain*4+noise(24,24)*2+noise(5,5)*4-seam*12,noise(128,128)*.06-seam*.16)
-stone=noise(34,34)*5+grain*6
-surface('concrete_floor',[108,119,128],noise(5,5)*7+stone-seam*36,stone*.008-seam*.44)
-wood=noise(6,250)*7+7*np.sin(y*np.pi/6+noise(5,7)*3)+noise(3,25)*6
-surface('wood_top',[184,121,73],grain*3+wood-(y%128<2)*29,wood*.012-(y%128<2)*.24)
-hole=(x%64-32)**2+(y%64-32)**2
-surface('pegboard',[53,72,86],grain*2-(hole<100)*44+((hole>=100)&(hole<144))*24,np.clip((hole-135)/68,-1,0))
+# Preserve the random stream for the legacy 512px artwork.
+rng.integers(n,size=48)
+rng.integers(8,72,size=32)
+def skip_noise(*sizes):
+    for w,h in sizes:rng.standard_normal((h,w))
+skip_noise((6,n),(24,152),(18,19),(24,24),(5,5),(128,128),(34,34),(5,5),(6,250),(5,7),(3,25))
 # Retain the legacy terminal wallpaper asset for existing references.
 desktop=tint([9,29,76],76*np.exp(-((x-311)**2+(y-202)**2)/56000))
 desktop[(x+y>595)&(x+y<617)]=[36,165,204]
@@ -158,7 +122,7 @@ for i in range(4):
     psu[row:row+4,26:486]=[135,155,175]
     label(psu,['12','5','33','5'][i],38,row+12,6,[246,250,255])
     psu[row+17:row+42,145:452-i*52]=[81,183,198]
-save('psu',psu)
+
 
 poster = tint([17,55,76],grain*2+((x%16==0)|(y%16==0))*10)
 poster[26:44,32:290]=[255,164,58]
@@ -237,14 +201,7 @@ for text,cx,cz,w,d in keys():
     draw.rectangle((u-w*2.2,v-d*2.2,u+w*2.2,v+d*2.2),color)
     face=ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf',min(36,int((w-3)*6/len(text))))
     draw.text((u,v),text,font=face,fill='#eff6fa',anchor='mm')
-caps=np.asarray(atlas.resize((512,512),Image.Resampling.LANCZOS)).copy()
-caps[:,:,3]=np.clip(190+grain*5,0,255)
-save('keycaps',caps)
-normal('keycaps_normal',grain*.014)
-weave=np.sin(x*np.pi/2)*np.cos(y*np.pi/2)
-surface('linen',[46,115,126],grain*6+weave*15+noise(37,34)*3,weave*.14+grain*.025)
-surface('ash',[198,143,91],wood*.72+grain*2,wood*.007)
-surface('enamel',[200,211,202],grain*.8+noise(4,512)*1.6,grain*.009)
+skip_noise((37,34),(4,512))
 # A dusk landscape for the TV.
 sky=np.stack([52+.47*y,43+.19*y,107+.08*y],2)
 sky[(x-346)**2+((y-214)*.56)**2<43**2]=[255,226,147]
@@ -282,21 +239,22 @@ save('skin',np.dstack((tone,137+grain*4)))
 normal('skin_normal',grain*.013+noise(170,170)*.019)
 
 # Etched nickel lid and printed flash label. Keep glyphs in the albedo; scuff normals stay subtle.
-lid=Image.fromarray(np.uint8(np.clip(tint([197,205,209],grain*2+noise(6,512)*2),0,255)))
+skip_noise((6,512))
+lid=Image.new('RGB',(1024,1024),'#c5cdd1')
 def etch(sheet,x,y,text,size,color='#35404a',weight=700):
     face=ImageFont.truetype(str(root/f"Assets/PCX/Resources/Exo{weight}.ttf"),size)
     ImageDraw.Draw(sheet).text((x,y),text,font=face,fill=color,anchor="lt")
-etch(lid,60,78,"ORION",74)
-etch(lid,64,178,"X6   5600",48)
-etch(lid,65,254,"3.60 GHz   /   6 CORE",29)
-etch(lid,65,300,"PCX-06   •   0552",25,weight=500)
+etch(lid,120,156,"ORION",148)
+etch(lid,128,356,"X6   5600",96)
+etch(lid,130,508,"3.60 GHz   /   6 CORE",58)
+etch(lid,130,600,"PCX-06   •   0552",50,weight=500)
 ink=ImageDraw.Draw(lid)
 for i in range(63):
-    if (i*37%11)<7:ink.rectangle((66+i*4,373,67+i*4,414),'#536172')
+    if (i*37%11)<7:ink.rectangle(tuple(2*v for v in (66+i*4,373,67+i*4,414)),'#536172')
 for i in range(15):
     for j in range(15):
-        if (i*i+j*7+i*j)%17<8:ink.rectangle((361+6*i,333+6*j,366+6*i,338+6*j),'#35404a')
-save('ihs',np.asarray(lid))
+        if (i*i+j*7+i*j)%17<8:ink.rectangle(tuple(2*v for v in (361+6*i,333+6*j,366+6*i,338+6*j)),'#35404a')
+
 tag=Image.new('RGB',(512,146),'#e1e9e9')
 ImageDraw.Draw(tag).rectangle((0,0,124,145),'#e36422')
 etch(tag,10,26,'M.2',50,'#ffffff')
@@ -305,7 +263,7 @@ etch(tag,147,15,'VECTOR   /   1 TB',37)
 etch(tag,149,67,'PCIe   GEN4    ×4',21)
 for i in range(77):
     if i*3%11<8:ImageDraw.Draw(tag).rectangle((148+i*4,102,149+i*4,130),'#182639')
-save('flash_label',np.asarray(tag.resize((512,512))))
+
 
 # Three self-lit television channels, authored at the display aspect ratio.
 tv=out/'TV'
@@ -370,3 +328,107 @@ edge=np.exp(-((dist-.46)/.15)**2)
 alpha=np.clip((.87-dist)*2.1,0,1)*np.clip((1-xx*xx-yy*yy)*5,0,1)
 ash=np.clip(19+grain*6+noise(32,32)*7,4,50)
 Image.fromarray(np.uint8(np.dstack((ash+edge*116,ash+edge*42,ash+edge*8,alpha*255)))).save(out/'scorch.png')
+
+
+# Physical surfaces. Height is in texels, image rows run down (+Y normals run up).
+n=1024
+y,x=np.mgrid[:n,:n]
+rng=np.random.default_rng(705)
+grain=noise(n,n)
+wear=np.maximum(0,noise(18,19)+grain*.19-1)
+def pbr(name,color,h,metal,smooth,base=None):
+    save(base or name,color)
+    normal(name+'_normal',h)
+    # Estimate cavity shading from neighbouring ridges at two spatial scales.
+    cavity=sum(np.maximum(0,np.roll(h,d,axis)-h) for axis in (0,1) for d in (-5,-2,2,5))
+    ao=np.clip(255-cavity*23,76,255)
+    save(name+'_AO',np.repeat(ao[:,:,None],3,axis=2))
+    zero=np.zeros_like(h)
+    save(name+'_Metallic',np.dstack((zero+metal,zero,zero,smooth+grain*3)))
+
+pcb=tint([20,54,59],grain*2)
+height=np.zeros_like(grain)
+for i in range(120):
+    line=(x-int(rng.integers(n)))%n
+    row=(i*9+np.clip(line-70,0,58)*(1 if i//6%2 else -1))%n
+    d=(y-row+n/2)%n-n/2
+    trace=(abs(d)<=1)&(line<237)
+    pcb[trace]=[171,107,54] if i%3==0 else [57,127,110]
+    height[trace]=.23
+    via=(line-237)**2+d*d
+    pcb[via<30]=[236,183,92]
+    height[via<30]=.48
+    pcb[via<6]=[16,28,32]
+for i in range(128):
+    a,b=i%8*128+int(rng.integers(8,72)),i//8*64+8
+    pcb[b:b+22,a:a+38]=[224,241,226]
+    pcb[b+2:b+20,a+2:a+36]=[13,47,45]
+    pcb[b+5:b+17,a+5:a+33]=[199,190,154]
+    pcb[b+4:b+18,a+11:a+27]=[28,30,34]
+    height[b+5:b+17,a+5:a+33]=.76
+    height[b+4:b+18,a+11:a+27]=1.4
+    label(pcb,('R' if i%2 else 'C')+str(10+i),a,b+25,2,[238,246,230])
+
+silk=Image.fromarray(pcb.astype('uint8'))
+for i,name in enumerate(('DIMM_A1','SYS_FAN','PCIEX16','M.2  PCIe')):
+    etch(silk,48+i*245,485,name,17,'#e1ece1')
+pbr('pcb',np.asarray(silk),height,np.where((height>0)&(height<1),182,9),58+height*83,'pcb_albedo')
+brush=noise(8,n)*.12+noise(22,217)*.045+grain*.013
+pbr('brushed_metal',tint([232,236,241],brush*62),brush,202,143+brush*108)
+etched=np.asarray(lid)[:,:,0]<130
+pbr('ihs',np.asarray(lid)+brush[:,:,None]*37,brush*.6-etched*.26,183,152-etched*67)
+for name,img in [('psu',Image.fromarray(psu.astype('uint8'))),('flash_label',tag)]:
+    img=img.resize((n,n),Image.Resampling.LANCZOS)
+    if name=='psu':
+        etch(img,56,334,'ATX   /   650 W     •     DC OUTPUT',43,'#e1ece1')
+    else:
+        etch(img,307,565,'S/N   09-3728-AC     •     3.3 V',29)
+    label_hd=np.asarray(img)
+    ink=label_hd[:,:,0]/255
+    pbr(name,label_hd,grain*.016+ink*.08,6,54+ink*38)
+strand=np.where((x//16+y//16)%4<2,x,y)
+weave=np.sin((strand%16+.5)*np.pi/16)
+pbr('carbon',tint([219,226,234],weave*17+grain*3),weave*.43+.04*np.cos(strand*np.pi/2),38,67+weave*30)
+powder=noise(394,394)*.06+grain*.032
+pbr('powder',tint([226,232,241],powder*61),powder,80,87+powder*70)
+r=np.hypot((x+16*(y//32%2))%32-16,y%32-16)
+rim=np.clip((r-9)/4,0,1)
+pbr('vent',tint([19,22,25],rim*194+grain*3),rim*2+powder,125*rim,38+rim*75)
+seam=np.clip(4-np.minimum(x,y),0,3)/3
+stone=noise(34,34)*5+grain*5+noise(7,7)*6
+pbr('concrete_floor',tint([108,119,128],stone-seam*46+wear*6),stone*.006-seam*.91,3,101+stone*.9+wear*21)
+pbr('painted_wall',tint([154,171,182],grain*4+noise(24,24)*2+noise(5,5)*4),noise(210,210)*.08+grain*.04,0,31+wear*6)
+wood=noise(6,525)*7+8*np.sin(y*np.pi/9+noise(4,8)*4)+noise(3,25)*6
+for name,rgb in [('wood_top',[184,121,73]),('ash',[198,143,91])]:
+    joint=(y%256<3)
+    pbr(name,tint(rgb,grain*2+wood-joint*29),wood*.012-joint*.28,0,92+wood*1.35-wear*17)
+grid=(x%128<2)|(y%128<2)
+ticks=((x%4==0)&(y%128<np.where(x%20==0,17,8)))|((y%4==0)&(x%128<np.where(y%20==0,17,8)))
+pbr('esd_mat',tint([30,51,60],grain*2+grid*36+ticks*56),grid*.07+grain*.048,0,45+grid*20)
+hole=np.hypot(x%128-64,y%128-64)
+pbr('pegboard',tint([53,72,86],grain*2-(hole<20)*44+((hole>=20)&(hole<24))*24),np.clip((hole-23)/3,-1,0)*2+powder,64,78+powder*32)
+weave=np.sin(x*np.pi/4)*np.cos(y*np.pi/4)
+pbr('linen',tint([46,115,126],grain*5+weave*14+noise(37,34)*3),weave*.18+grain*.035,0,35+weave*12)
+pbr('enamel',tint([200,211,202],grain+brush*11),brush*.19,94,152+brush*36)
+pbr('keycaps',np.asarray(atlas.resize((n,n),Image.Resampling.LANCZOS))[:,:,:3],grain*.026,2,64+grain*4)
+
+# Neutral dielectrics shared by mouse shells, key frames and display bezels.
+plastic=grain*.023+noise(320,320)*.032
+pbr('plastic',tint([241,244,246],plastic*85),plastic,0,62+plastic*91)
+save('throw',tint([233,147,81],grain*6+weave*15+noise(37,34)*3))
+
+# 120 model plates, 256 x 32 per label. Stable row order matches the catalog.
+import json
+plate=Image.new('RGB',(1024,1024),'#111b29')
+art=ImageDraw.Draw(plate)
+for i,row in enumerate(json.loads((root/'Assets/PCX/Resources/Data/parts_catalog.json').read_text(encoding='utf8'))['parts']):
+    u,v=i%4*256,i//4*32
+    title=(row['brand']+' '+row['name']).upper()
+    size=23
+    while True:
+        face=ImageFont.truetype(str(root/'Assets/PCX/Resources/Exo700.ttf'),size)
+        if face.getlength(title)<231:break
+        size-=1
+    art.rectangle((u+3,v+4,u+7,v+27),['#ff8947','#32daf0','#af98ff','#ff4959'][i%4])
+    art.text((u+14,v+16),title,font=face,anchor='lm',fill='#f0f7ff')
+plate.save(root/'Assets/PCX/Resources/Data/plates.png')

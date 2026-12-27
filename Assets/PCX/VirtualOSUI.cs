@@ -48,10 +48,10 @@ public partial class PCGame
     }
 
     void PostFeedback(){
-        fx.Play(OS.postPassed?"post_ok":"post_err");
+        fx.Play(OS.postPassed?"post_beep":"ui_error");
         if(!OS.postPassed)vibration.Pulse(25,true);
     }
-    void PowerOn(){startOpen=minimized=false;OS.Power(game);if(OS.Powered)PostFeedback();else fx.Relay();}
+    void PowerOn(){startOpen=minimized=false;fx.Play("power_btn");OS.Power(game);if(OS.Powered)PostFeedback();else fx.Play("ui_error");}
     void UseDisplay(Item id){
         var h=game.Layout;
         int table=h.At(id).Table;
@@ -174,20 +174,23 @@ public partial class PCGame
         Key("",x,y,w,h,run,0,0,active,20,0).name=id;
     }
     void SwitchVersion(){
+        if(game.Catalog){
+            game.SetSandboxYear(PartCatalog.Years[(game.EraIndex+1)%6]);Save();Draw();return;
+        }
         previewVersion=Version==7?8:Version==8?10:Version==10?11:7;
         Draw();
     }
     void MonitorUI(){
         left=L-14;top=Y+72;span=R-L+28;
         taskBar=null;lastSample=-1;
-        Panel(0,0,W,H,0x03070b);
-        Tile(left-9,Y+6,span+18,706,0x26303b,1,null,17);
-        Tile(left-7,Y+8,span+14,702,0x0d131b,1,null,16);
-        Circle(left+15,Y+34,10,OS.Signal?0x7af1d1:OS.Connected(0)?0xffa039:0x34404c);
+        Panel(0,0,W,H,0x0b1120);
+        Tile(left-9,Y+6,span+18,706,0x334155,1,null,17);
+        Tile(left-7,Y+8,span+14,702,0x131c31,1,null,16);
+        Circle(left+15,Y+34,10,OS.Signal?0x38bdf8:OS.Connected(0)?0xf59e0b:0x34404c);
         Txt(OS.Signal?"WinOS "+Version:"Монитор",left+40,Y+14,155,50,24,snow,1);
         Txt(!OS.Signal?"Нет сигнала":OS.Crashed?"Системная ошибка":OS.page>=OSPage.Desktop?"Рабочий стол":"Загрузка системы",left+186,Y+14,250,50,18,slate);
-        if(game.sandbox&&OS.Signal)Key("Эпоха  •  "+Version+"   ›",W/2-98,Y+14,196,50,SwitchVersion,0x284058,snow,true,20,1,9).name="Сменить эпоху";
-        Key(game.localPC?"В гараж":"К корпусу",left+span-181,Y+14,176,50,()=>Go(game.localPC?Page.Room:Page.Bench),0x293646,snow,true,21,1,8);
+        if(game.sandbox&&OS.Signal)Key("Эпоха  •  "+(game.Catalog?game.CurrentYear:Version)+"   ›",W/2-98,Y+14,196,50,SwitchVersion,0x284058,snow,true,20,1,9).name="Сменить эпоху";
+        Key(game.localPC?"В гараж":"К корпусу",left+span-181,Y+14,176,50,()=>Go(game.localPC?Page.Room:Page.Bench),0x2563eb,snow,true,21,1,8);
         if(!OS.Signal){
             Panel(left,top,span,630,0x030508);
             float x=left+span/2-256,y=top+219;
@@ -826,7 +829,7 @@ public partial class PCGame
 {
     void OfficeHeader(string caption){
         Txt(caption,wx+6,wy,ww-200,48,23,pen,1);
-        Txt(Money(home.balance),wx+ww-190,wy,184,48,22,okGreen,1,A.MiddleRight);
+        Txt(Money(home.balance),wx+ww-190,wy,184,48,22,home.balance<0?0xb91c1c:okGreen,1,A.MiddleRight);
         Panel(wx,wy+49,ww,2,accent);
     }
     void MailUI(){
@@ -835,49 +838,59 @@ public partial class PCGame
         if(home.job>=0){
             Txt("В работе    •    "+home.JobTitle,wx+6,wy+76,ww-12,54,24,pen,1);
             Txt(Garage.Objective(home),wx+6,wy+136,ww-12,45,20,secondary);
+            if(!home.resale&&!home.legacyOrder){
+                Txt("Бюджет на детали   "+Money(home.Budget(home.job))+"     /     Расходы   "+Money(home.Expenses),wx+6,wy+199,ww-12,45,21,pen,1);
+                Txt("Чистая оплата работы   "+Money(home.Labor(home.job))+"     /     Бонус   "+Money(home.Bonus),wx+6,wy+254,ww-12,45,21,okGreen,1);
+                Txt("Превышение бюджета оплачивает мастерская.",wx+6,wy+317,ww-12,44,19,secondary);
+            }
             return;
         }
-        string[] details={"Собрать ПК и установить WinOS","Удалить пыль с деталей","Установить 3 программы","Проверить диск и удалить угрозы","Заменить GPU и проверить POST",home.Symptom,"Очистить корзину и проверить ПК"};
+        string[] first={"Сборка · "+home.Default(0,false).socket,"Убрать ≥ 95% пыли","Установить 3 программы","Проверить диск","Установить "+home.Default(6,home.Premium).name,home.Symptom,"Очистить корзину"};
+        string[] last={"POST и WinOS с USB","Закрыть корпус","Проверить запуск","Удалить угрозы","Проверить POST","Ремонт и Bench3D","Тест после очистки"};
         Symbol[] icons={Symbol.Case,Symbol.Dust,Symbol.Download,Symbol.Shield,Symbol.Gpu,Symbol.Tools,Symbol.Bin};
-        int[] colors={0x00417c,0x005038,0x492274,0x861731,0x044358,0x763709,0x344c76};
-        string[] badges={"POST + USB","Пыль ≥ 95%","3 программы","ShieldScan","GPU + POST","POST + Bench3D","Корзина + тест"};
-        for(int row=0;row<Workshop.Jobs.Length;row++){
-            int i=home.MailJob(row);
-            int id=i;
-            int target=home.TargetFor(i);
-            float y=wy+54+row*51;
-            Box(wx+1,y+4,44,42,colors[i],.14f,9);
-            Icon(icons[i],wx+8,y+10,30,colors[i]);
-            Box(wx+ww-420,y+9,168,33,colors[i],.30f,7);
-            Box(wx+ww-419,y+10,166,31,0xecf5ff,1,6);
-            Box(wx+ww-419,y+10,166,31,colors[i],.085f,6);
-            Txt(badges[i],wx+ww-420,y+9,168,33,16,colors[i],1,A.MiddleCenter);
-            Txt(Workshop.Jobs[i],wx+54,y,ww-478,26,19,pen,1);
-            Txt(target>0?"Pro    /    Bench3D от "+target:details[i],wx+54,y+24,ww-478,24,16,secondary);
-            Txt(Money(home.Fee(i)),wx+ww-247,y,112,51,20,okGreen,1,A.MiddleRight);
-            Key("Взять",wx+ww-112,y+6,110,39,()=>{
-                home.StartJob(id);
-                if(Delivered(home.job==id)){Save();Go(Page.Room);}
-                else {notice="Освободите стол приёмки";Draw();}
-            },accent,snow,true,18,1,radius).name="Принять "+id;
-            Panel(wx,y+50,ww,1,0xd5dfec);
-        }
-        if(notice!="")Txt(notice,wx,wy+410,ww,22,16,0xba3530);
+        OfficeList("Заказы",wx,wy+60,ww,notice==""?355:326,Workshop.Jobs.Length*119,()=>{
+            for(int row=0;row<Workshop.Jobs.Length;row++){
+                int id=home.MailJob(row),target=home.TargetFor(id);
+                float y=wy+60+row*119;
+                Box(wx,y,ww-20,111,0xeaf1f9,1,10);
+                Box(wx+12,y+13,45,45,0xd2e4fa,1,10);
+                Icon(icons[id],wx+20,y+21,29,accent);
+                Txt(Workshop.Jobs[id],wx+71,y+4,ww-350,34,22,pen,2);
+                Txt("Бюджет на детали   "+Money(home.Budget(id)),wx+71,y+37,ww-330,30,19,secondary,1);
+                string requirement=target>0?"Pro · Bench3D ≥ "+target:last[id];
+                Txt(first[id]+"   /   "+requirement,wx+18,y+68,ww-245,35,18,pen,1);
+                Txt("Чистая оплата работы",wx+ww-242,y+3,211,25,17,secondary,1,A.MiddleCenter);
+                Txt("+"+Money(home.Labor(id)),wx+ww-242,y+25,211,33,25,okGreen,2,A.MiddleCenter);
+                Key("Взять заказ",wx+ww-229,y+60,185,44,()=>{
+                    home.StartJob(id);
+                    if(Delivered(home.job==id)){Save();Go(Page.Room);}
+                    else {notice="Освободите стол приёмки";Draw();}
+                },accent,snow,true,18,1,8).name="Принять "+id;
+            }
+        });
+        if(notice!="")Txt(notice,wx,wy+390,ww,32,16,0xba3530);
     }
     void BusinessUI(){
-        OfficeHeader("Управление    /    "+Workshop.Rooms[home.room]);
+        OfficeHeader("Моя мастерская    /    "+Workshop.Rooms[home.room]);
         void Row(int index,Symbol icon,string name,string detail,string label,bool active,Action action){
-            float y=wy+55+index*99;
+            float y=wy+52+index*82;
             Icon(icon,wx+10,y+28,40,accent);
             Txt(name,wx+68,y+10,ww-310,39,22,pen,1);
             Txt(detail,wx+68,y+49,ww-310,36,19,secondary);
             Key(label,wx+ww-223,y+24,222,50,()=>OSChange(action),accent,snow,active,18,1,radius);
-            Panel(wx,y+98,ww,1,0xd5dfec);
+            Panel(wx,y+81,ww,1,0xd5dfec);
         }
         int price=home.room<3?Workshop.Investment[home.room]:0;
-        Row(0,Symbol.House,"Помещение","Аренда за день   "+Money(Workshop.Rent[home.room]),price>0?"Расширить   "+Money(price):"Максимум",price>0&&home.balance>=price,()=>home.Invest());
-        Row(1,Symbol.User,"Сотрудники   "+home.workers+" / "+home.room,"Зарплата за день   "+Money(home.Salary),"Нанять   •   $45 / день",home.workers<home.room,()=>home.Hire());
-        Row(2,Symbol.Bank,"Банк    /    Долг   "+Money(home.debt),"Обслуживание   $15 / день",home.debt>0?"Погасить долг":"Взять кредит   $1000",home.balance>=home.debt,()=>home.Credit());
+        Row(0,Symbol.House,"Помещение","Аренда за день   "+Money(home.RentToday),price>0?"Расширить   "+Money(price):"Максимум",price>0&&home.balance>=price,()=>home.Invest());
+        Row(1,Symbol.User,"Сотрудники   "+home.workers+" / "+home.room,"Зарплата за день   "+Money(home.Salary),"Нанять   •   "+Money(home.Wage)+" / день",home.workers<home.room,()=>home.Hire());
+        string interest=Money(home.Interest)+" / день";
+        Row(2,Symbol.Bank,"Банк    /    Долг   "+Money(home.debt),home.debt>0?"Списание по займу   "+interest:"Нет активного долга · при займе "+interest,
+            home.debt>0?"Погасить долг":"Взять кредит   $1000",home.debt==0||home.balance>=home.debt,()=>home.Credit());
+        if(home.debt>0){
+            int payment=System.Math.Min(250,System.Math.Min(home.debt-1,home.balance));
+            if(payment>0)Key("Внести "+Money(payment),wx+ww-393,wy+240,154,50,()=>OSChange(()=>home.Repay(payment)),accent,snow,true,17,1,radius);
+        }
+        if(home.Catalog){EraRow();return;}
         Txt("Расходы за день   "+Money(home.Daily),wx+6,wy+360,ww-12,49,21,pen,1);
     }
     void PeripheralsUI(){
@@ -910,17 +923,18 @@ public partial class PCGame
     }
     void StoreUI(){
         OfficeHeader(storeSlot==10?"Магазин    /    Периферия":"Магазин    /    Склад деталей");
-        string[] categories={"Плата","CPU","Паста","ОЗУ","SSD","Кулер","GPU","БП","Кабели","Корпус"};
+        string[] categories={"Плата","CPU","Паста","ОЗУ","Диски","Кулер","GPU","БП","Кабели","Корпус"};
         float tab=(ww-144)/5;
         for(int i=0;i<categories.Length;i++){
             int id=i;
             bool selected=storeSlot==i;
-            Key(categories[i],wx+(i%5)*tab,wy+58+(i/5)*37,tab-5,33,()=>{storeSlot=id;notice="";Draw();},
+            Key(categories[i],wx+(i%5)*tab,wy+58+(i/5)*37,tab-5,33,()=>{storeSlot=id;storeScroll=1;notice="";Draw();},
                 selected?accent:0xe6edf5,selected?snow:pen,true,17,1,6).name="Категория "+i;
         }
         Key("Периферия",wx+ww-144,wy+58,144,70,()=>{storeSlot=10;notice="";Draw();},
             storeSlot==10?accent:0xe6edf5,storeSlot==10?snow:pen,true,17,1,6);
         if(storeSlot==10){PeripheralsUI();return;}
+        if(home.Catalog&&(storeSlot==9||LoosePart.Supported(storeSlot))){CatalogStore();return;}
         if(storeSlot==9){
             Icon(Symbol.Case,wx+28,wy+157,108,accent);
             Txt("Orion   /   Пустой корпус",wx+167,wy+147,ww-395,48,23,pen,1);
@@ -941,7 +955,7 @@ public partial class PCGame
             Txt(part.Title,wx+110,y+12,ww-322,36,21,pen,1);
             Txt(part.specLine,wx+110,y+48,ww-322,30,18,secondary);
             Txt("На складе    × "+home.Personal.Available(storeSlot,high),wx+110,y+77,ww-322,28,17,okGreen,1);
-            int price=home.sandbox?0:part.price;
+            int price=home.sandbox?0:home.Catalog?home.Consumable(storeSlot):part.price;
             Key("Купить   "+Money(price),wx+ww-196,y+31,196,51,()=>OSChange(()=>notice=Delivered(home.Personal.Buy(home,storeSlot,high))?"Коробка доставлена на стол приёмки":"Освободите место на приёмке"),
                 accent,snow,home.balance>=price,19,1,radius).name="Купить "+i;
         }

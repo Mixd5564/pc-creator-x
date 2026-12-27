@@ -3,9 +3,14 @@ using System;
 using System.IO;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Rendering.Universal;
 
 public partial class PCGame
 {
+    bool insetPreview;
+    public Rect PreviewSafe {get;private set;}
+    public bool PreviewDeskClear=>aimed==(int)Item.Display&&deskLeads&&!deskLeads.gameObject.activeSelf&&
+        objective.localScale.x<.01f&&!Array.Exists(signs,t=>t&&t.gameObject.activeSelf);
     public BenchScene PreviewScene=>benchScene;
     public void Preview(Action<string,RectTransform> verify=null){
         Directory.CreateDirectory("Builds");
@@ -14,25 +19,95 @@ public partial class PCGame
         canvas.renderMode=RenderMode.ScreenSpaceCamera;
         canvas.worldCamera=cam;
         canvas.planeDistance=1;
+        // In the player the overlay is drawn after ACES. Render the same pass into the resolved target.
+        var overlay=new GameObject("Preview UI").AddComponent<Camera>();
+        overlay.enabled=false;overlay.clearFlags=CameraClearFlags.SolidColor;overlay.cullingMask=1<<5;
+        overlay.allowHDR=false;overlay.allowMSAA=false;
+        overlay.GetUniversalAdditionalCameraData().SetRenderer(2);
         string hiddenControls="";
+        long dayLuma=0;
         void Shot(string name){
             canvas.planeDistance=inspecting?.15f:1;
             Canvas.ForceUpdateCanvases();
             verify?.Invoke(name,host);
             foreach(var icon in host.GetComponentsInChildren<Glyph>())
-                if(!icon.canvasRenderer||icon.canvasRenderer.GetMesh()==null||icon.canvasRenderer.GetMesh().vertexCount<4)
+                if(!icon.canvasRenderer||!icon.canvasRenderer.cull&&(icon.canvasRenderer.GetMesh()==null||icon.canvasRenderer.GetMesh().vertexCount<4))
                     throw new Exception("No graphic for "+icon.symbol);
+            bool hd=name.StartsWith("V7_");
+            bool separate=name.StartsWith("V7_Final_")||name.StartsWith("V7_Settings_");
+            if(separate)canvas.enabled=false;
+            if(hd){
+                cam.targetTexture=new RenderTexture(rt.width,rt.height,24,RenderTextureFormat.DefaultHDR){antiAliasing=4};
+            }
             cam.Render();cam.Render();
+            if(hd){
+                // Keep HDR highlights through Bloom and ACES, then resolve into the sRGB target.
+                var capture=cam.targetTexture;
+                Graphics.Blit(capture,rt);
+                cam.targetTexture=rt;
+                capture.Release();
+                Destroy(capture);
+            }
+            if(separate){
+                // URP base cameras clear their target, so keep the scene as the bottom canvas layer.
+                var scene=RenderTexture.GetTemporary(rt.width,rt.height,0,RenderTextureFormat.Default);
+                Graphics.Blit(rt,scene);
+                var backdrop=Element("Captured scene",0,0,W,H).gameObject.AddComponent<RawImage>();
+                backdrop.texture=scene;backdrop.transform.SetAsFirstSibling();
+                overlay.targetTexture=rt;
+                foreach(var ui in canvas.GetComponentsInChildren<Transform>())ui.gameObject.layer=5;
+                canvas.worldCamera=overlay;canvas.enabled=true;Canvas.ForceUpdateCanvases();
+                overlay.Render();
+                DestroyImmediate(backdrop.gameObject);
+                RenderTexture.ReleaseTemporary(scene);
+                canvas.worldCamera=cam;overlay.targetTexture=null;Canvas.ForceUpdateCanvases();
+            }
             RenderTexture.active=rt;
             var tex=new Texture2D(rt.width,rt.height,TextureFormat.RGB24,false);
             tex.ReadPixels(new Rect(0,0,rt.width,rt.height),0,0);
             tex.Apply();
+            if(name is "V7_Final_GarageHUD" or "V7_Final_WorkbenchHUD" or "V7_Final_MainMenu"){
+                int detail=0;
+                for(int y=rt.height/3;y<rt.height*2/3;y+=4)
+                    for(int x=rt.width/2;x<rt.width*2/3;x+=4)
+                        if(Mathf.Abs(tex.GetPixel(x,y).b-tex.GetPixel(x+3,y).b)>.035f)detail++;
+                if(detail<25)throw new Exception("Missing 3D view "+name);
+            }
+            if(name=="V7_Final_Settings"){
+                var bg=(Color32)tex.GetPixel(2,2);
+                if(ThemeNames[theme]!="Техно-сланец"||ink!=0x0b1120||gold!=0x2563eb||blue!=0x38bdf8||
+                    Math.Abs(bg.r-11)>5||Math.Abs(bg.g-17)>5||Math.Abs(bg.b-32)>5||
+                    !host.Find("Игра/Gamepad")||!host.Find("Вибрация/Vibrate"))throw new Exception("Slate colors or icons "+bg);
+            }
             File.WriteAllBytes("Builds/"+name+".png",tex.EncodeToPNG());
+            if(name=="V7_NightFixed"||name=="V7_PC_Era2026_AIO"){
+                // Normalized top-left bounds of the blue strip and the GPU backplate in the fixed views.
+                var crop=name=="V7_NightFixed"?new Rect(.38f,.13f,.60f,.12f):new Rect(.30f,.55f,.34f,.10f);
+                var pixels=tex.GetPixels32();
+                int clipped=0,total=0;
+                for(int y=(int)(crop.y*rt.height);y<crop.yMax*rt.height;y++)
+                    for(int x=(int)(crop.x*rt.width);x<crop.xMax*rt.width;x++){
+                        var c=pixels[(rt.height-1-y)*rt.width+x];
+                        if(c.r>242&&c.g>242&&c.b>242)clipped++;
+                        total++;
+                    }
+                Debug.Log($"Near-white pixels {name} {clipped}/{total}");
+                if(clipped*200>total)throw new Exception("Excessive bloom "+name);
+            }
+            if(name=="V7_GarageDayHD"||name=="V7_GarageNightBloom"){
+                long luma=0;
+                foreach(var c in tex.GetPixels32())luma+=3*c.r+6*c.g+c.b;
+                if(name=="V7_GarageDayHD")dayLuma=luma;
+                else{
+                    Debug.Log($"Night/day brightness {(double)luma/dayLuma:P1}");
+                    if(dayLuma<rt.width*rt.height*300L||luma==0||luma<dayLuma*.33||luma>dayLuma*.45)throw new Exception("Night brightness outside 33–45%");
+                }
+            }
             if(name.StartsWith("HandsV6_")){
-                // Check the actual joystick centre and the free end of the orange drop button.
+                // Check the actual joystick centre and the free end of the blue drop button.
                 bool Visible(float x,float y){
                     var color=tex.GetPixel(Mathf.RoundToInt(x*S),rt.height-Mathf.RoundToInt(y*S));
-                    return color.r>color.g+.13f&&color.g>color.b+.05f;
+                    return color.b>color.g+.07f&&color.g>color.r+.13f&&color.b>.6f;
                 }
                 float button=H-Y-(name=="HandsV6_Box"?343:78);
                 if(!Visible(L+126,H-Y-145)||!Visible(L+152,H-Y-124)||!Visible(R-24,button)||!Visible(R-187,button))
@@ -42,6 +117,7 @@ public partial class PCGame
             Destroy(tex);
         }
         career=new Workshop();free=new Workshop{sandbox=true};difficulty=AssemblyDifficulty.Arcade;
+        mix=new AudioLevels();sensitivity=50;vibration.Enabled=true;
         void Click(string caption){
             foreach(var b in host.GetComponentsInChildren<Button>()){
                 if(b.name!=caption||!b.interactable)continue;
@@ -53,7 +129,7 @@ public partial class PCGame
         SetGraphics(2);showFps=false;
         theme=0;Tint();
         Go(Page.Menu);
-        Shot("Menu");
+        Shot("Menu");Shot("V7_Final_MainMenu");
         var feel=host.Find("Настройки").GetComponent<ButtonFeel>();
         var press=new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current);
         var origin=feel.transform.localPosition;
@@ -62,12 +138,18 @@ public partial class PCGame
         feel.OnPointerUp(press);
         if(feel.transform.localScale!=Vector3.one||Vector3.Distance(feel.transform.localPosition,origin)>.001f)
             throw new Exception("Release transform");
+        Click("Настройки");
+        if(host.Find("Экспорт JSON"))throw new Exception("Technical export visible");
+        Click("Графика");
+        foreach(string preset in Presets)
+            if(!host.Find(preset))throw new Exception("Main menu graphics "+preset);
+        Click("Назад");
         var pc=GameObject.Find("PC • Orion").transform;
         void CheckBuild(int expectedFans){
             int fans=0;
             foreach(var f in pc.GetComponentsInChildren<MeshFilter>()){
                 if(f.name.StartsWith("FanBlade"))fans++;
-                if(f.transform.IsChildOf(pc.Find("case_mid(Clone)")))continue;
+                if(f.transform.IsChildOf(pc.Find("case_mid(Clone)"))||f.transform.parent.name=="case_office(Clone)"||f.name=="Nameplate")continue;
                 bool rear=f.name=="RearIO";
                 bool screw=f.name.StartsWith("screw");
                 bool glassScrew=screw&&f.transform.localPosition.z< -1.05f;
@@ -166,18 +248,18 @@ public partial class PCGame
         CheckBuild(8);
         Click("Начать карьеру");Shot("Career");
         Click("Следующий год");Shot("CareerNext");
-        if(selectedYear!=2009)throw new Exception("Year forward");
+        if(selectedYear!=2012)throw new Exception("Year forward");
         foreach(var b in host.GetComponentsInChildren<Button>())
-            if(b.name=="Начать в 2009"&&b.interactable!=progress.Unlocked(2009))throw new Exception("Year lock");
+            if(b.name=="Начать в 2012"&&b.interactable!=progress.Unlocked(2012))throw new Exception("Year lock");
         Click("Предыдущий год");Click("Начать в 2008");
         for(int i=0;i<3;i++){
             eye=new Vector3(Garage.Stations[i].x,7.3f,-8);
             yaw=0;pitch=24;WalkFrame(0);
-            if(Array.FindAll(signs,t=>t&&t.gameObject.activeSelf).Length!=1)throw new Exception("Station labels");
+            if(Array.FindAll(signs,t=>t&&t.gameObject.activeSelf).Length!=(aimed>=0?0:1))throw new Exception("Station labels");
             if(closest!=i)throw new Exception("Unreachable station "+i);
         }
         sound=true;radio=true;Draw();
-        var music=Array.Find(GetComponents<AudioSource>(),s=>s.clip&&s.clip.name=="garage_radio");
+        var music=Array.Find(GetComponents<AudioSource>(),s=>s.clip&&s.clip.name=="radio_lofi");
         if(!music||music.mute)throw new Exception("Garage music");
         bool beforeRadio=radio;
         Click("Радио");
@@ -224,10 +306,13 @@ public partial class PCGame
         File.WriteAllBytes("Builds/GarageV6_Fixes.png",fixes.EncodeToPNG());
         Destroy(fixes);
         View("GarageV6_Living",new Vector3(12,5,-42),new Vector3(-13,2,-44),61);
+        void GarageHD(string name)=>View(name,new Vector3(5,5.6f,-29),new Vector3(-9,2.05f,0),55);
+        GarageHD("V7_GarageDayHD");
         View("GarageV6_Work",new Vector3(2,6,-34),new Vector3(5,3,0),58);
         View("PeripheralsHD",new Vector3(-13.6f,4.8f,-8.3f),new Vector3(-15.85f,2.02f,.15f),49);
         rig.switches[0].Set(false);rig.switches[0].Animate(.36f);
         rig.BlinkMail(0);
+        GarageHD("V7_GarageNightBloom");GarageHD("V7_NightFixed");
         View("GarageDarkMoodV2",new Vector3(-17.5f,7.3f,-19),new Vector3(-19,7.1f,2),47);
         View("GarageV6_LightsOff",new Vector3(22,9,-30),new Vector3(-20,3,-18),63);
         rig.switches[0].Set(true);rig.switches[0].Animate(.36f);
@@ -306,25 +391,136 @@ public partial class PCGame
         eye=new Vector3(-14,7.3f,-30);yaw=32;pitch=11;WalkFrame(0);Shot("Side");
         SpawnPlayer();WalkFrame(0);
         Click("Пауза");Shot("Pause");Click("Настройки");
-        Click("Радио");if(radio)throw new Exception("Settings radio off");
-        Click("Радио");Click("Выключены");
-        if(!music.mute||music.isPlaying||host.Find("Радио").GetComponent<Button>().interactable)
-            throw new Exception("Master mute");
-        Click("Включены");
+        Shot("V7_Settings_Audio");
+        Click("Выкл");if(radio)throw new Exception("Settings radio off");
+        Click("Синтвейв");if(!radio||music.clip.name!="radio_synthwave")throw new Exception("Station switch");
+        Click("Лоу-фай");Click("Проверить звук");
+        var master=host.Find("Уровень Общая громкость").GetComponent<Slider>();
+        master.value=0;
+        foreach(var source in GetComponentsInChildren<AudioSource>())if(source.volume!=0)throw new Exception("Master zero");
+        master.value=85;
+        Click("Без звука");if(!music.mute||music.isPlaying)throw new Exception("Master mute");
+        Click("Без звука");Click("Графика");
         foreach(int id in new[]{0,1,2}){
-            Click(Presets[id]);verify?.Invoke("Preset"+id,host);
+            Click(Presets[id]);cam.Render();verify?.Invoke("Preset"+id,host);
             if(graphicsLevel!=id||!Mathf.Approximately(mobile.renderScale,new[]{.75f,.9f,1f}[id])||
-                RenderSettings.sun.shadows!=(LightShadows)id||bloom.active!=(id>0)||
+                RenderSettings.sun.shadows!=(id==2?LightShadows.Soft:LightShadows.Hard)||bloom.active!=(id>0)||
                 QualitySettings.renderPipeline!=mobile)throw new Exception("Graphics "+id);
         }
-        Click("Выкл.");if(vibration.Enabled)throw new Exception("Haptics off");
-        Click("Вкл.");if(!vibration.Enabled)throw new Exception("Haptics on");
-        Click("Показать FPS");if(!fpsLabel)throw new Exception("FPS on");
-        Click("Скрыть FPS");if(fpsLabel)throw new Exception("FPS off");
-        Shot("Options");
-        Click("Светлая");Shot("Daylight");Click("Неон");Shot("Neon");
+        Click("Счётчик FPS");if(!fpsLabel)throw new Exception("FPS on");
+        Click("Счётчик FPS");if(fpsLabel)throw new Exception("FPS off");
+        Shot("V7_Settings_Graphics");Shot("Options");Shot("V7_GraphicsSettings");
+        Click("Светлая");Shot("Daylight");Click("Неон");Shot("Neon");Click("Техно-сланец");
+        Click("Игра");Shot("V7_Settings_Game");Shot("V7_Final_Settings");
+        Click("Вибрация");if(vibration.Enabled)throw new Exception("Haptics off");
+        Click("Вибрация");if(!vibration.Enabled)throw new Exception("Haptics on");
+        var lookSpeed=host.Find("Уровень Чувствительность камеры").GetComponent<Slider>();
+        lookSpeed.value=77;
+        Click("Сбросить настройки");Click("Отмена");
+        if(sensitivity!=77)throw new Exception("Reset cancelled");
+        Click("Сбросить настройки");Click("Сбросить");
+        if(sensitivity!=50||difficulty!=AssemblyDifficulty.Standard)throw new Exception("Reset settings");
+        Click("Аркадный");
         Click("Назад");Click("Продолжить");
-        OpenDesk();Click("Моя мастерская");Shot("Finance");Click("Закрыть окно");
+        game=new Workshop{difficulty=AssemblyDifficulty.Standard,balance=550}.EnableCatalog();
+        theme=0;Tint();game.Drink();Go(Page.Room);
+        AimAt(-16.13f,3,1.13f);WalkFrame(.02f);Shot("V7_HUD_Garage");Shot("V7_HUD_Garage_Clean");Shot("V7_Final_GarageHUD");
+        OpenDesk();Click("Почта / Заказы");Shot("V7_WinOS_MailOrders");Shot("V7_Final_MailEconomy");Click("Закрыть окно");
+        home.done=6;home.room=1;home.balance=8400;
+        Click("Моя мастерская");Shot("V7_EraProgressUI");
+        foreach(int next in new[]{2012,2016,2020,2023,2026}){
+            Click("Перейти в "+next);
+            if(home.CurrentYear!=next)throw new Exception("Era button "+next);
+            home.done+=6;Draw();
+        }
+        Click("Закрыть окно");Click("Магазин");Click("Категория 6");Click("Год 2026");
+        Shot("V7_ShopCatalog120");
+        Click("Год 0");
+        int shown=0;
+        foreach(int slot in new[]{0,1,3,4,5,6,7,9}){
+            Click("Категория "+slot);
+            var list=host.Find("Каталог").GetComponent<ScrollRect>();
+            Canvas.ForceUpdateCanvases();
+            list.verticalNormalizedPosition=0;
+            Canvas.ForceUpdateCanvases();
+            if(list.content.anchoredPosition.y<list.content.rect.height-list.viewport.rect.height-1)throw new Exception("Scroll "+slot);
+            foreach(Transform row in list.content)if(row.name.StartsWith("SKU "))shown++;
+        }
+        if(shown!=120)throw new Exception("Visible catalog count "+shown);
+        Click("Категория 6");Click("Год 2026");Click("Купить 3");
+        if(home.Layout.boxes[0].partId!="rtx5090")throw new Exception("Catalog purchase");
+        Click("В гараж");
+        game=new Workshop{sandbox=true,startYear=2026}.EnableCatalog();game.StartJob(0);
+        game.caseId="case2026_1";
+        for(int s=0;s<9;s++){
+            game.pick=s==0?PartCatalog.Find("x870e20262"):LoosePart.Supported(s)?game.Default(s,true):null;
+            if(!game.Fit(game.pick?.Pro==true))throw new Exception("AIO fit "+s);
+        }
+        BenchFixture();canvas.enabled=false;
+        rig.running=true;
+        rig.PanelState(true);
+        for(int i=0;i<60;i++)rig.Tick(Center,false);
+        View("V7_PC_Era2026_AIO",pc.TransformPoint(2.4f,3.4f,-8.7f),pc.TransformPoint(0,2.2f,0),33);
+        Shot("V7_PC_Era2026_Fixed");
+        rig.PanelState(false);canvas.enabled=true;
+        game.sandbox=false;game.balance=8200;game.job=4;game.step=0;game.originalGpu=true;
+        game.installed[6]="rtx5080";game.installed[7]="rm850";
+        Go(Page.Bench);Click("Сводка ПК");rig.Tick(Center,false);
+        Shot("V7_HUD_Workbench");Shot("V7_Final_WorkbenchHUD");
+        Click("Узел 3");rig.MoveCamera(.35f);
+        if(rig.zoom<1.4f)throw new Exception("RAM focus");
+        Click("Спереди");if(rig.zoom!=1)throw new Exception("Reset view");
+        MoveKit(false);Go(Page.Room);OpenDesk();Click("Магазин");Click("Категория 6");Click("Год 2026");Click("Совместимые с ПК");
+        if(host.Find("Каталог/Карточки/SKU rtx5090"))throw new Exception("Shop PSU filter");
+        Click("Год 0");
+        var filtered=host.Find("Каталог").GetComponent<ScrollRect>();
+        Canvas.ForceUpdateCanvases();filtered.verticalNormalizedPosition=0;
+        filtered.verticalScrollbar.SetValueWithoutNotify(0);
+        Shot("V7_WinOS_ShopScroll");
+        Click("Совместимые с ПК");Click("Год 0");Click("В гараж");
+        void LayoutPass(bool wide){
+            insetPreview=wide;
+            string suffix=wide?"20x9":"16x9";
+            void Validate(string category){
+                Canvas.ForceUpdateCanvases();
+                verify?.Invoke("Layout "+category+" "+suffix,host);
+            }
+            game=new Workshop{startYear=2026,balance=5000}.EnableCatalog();
+            game.Drink();Go(Page.Room);AimAt(-16.13f,3,1.13f);Validate("Garage");
+            for(int style=1;style<=2;style++){
+                theme=style;Tint();Draw();AimAt(-16.13f,3,1.13f);Validate(ThemeNames[style]);
+            }
+            theme=0;Tint();Draw();
+            Click("Пауза");Click("Настройки");
+            foreach(string tab in tabs){Click(tab);Validate("Settings "+tab);}
+            Click("Назад");Click("Продолжить");
+            OpenDesk();
+            foreach(string app in new[]{"Почта / Заказы","Моя мастерская","Магазин","Барахолка","TuneX","Bench3D"}){
+                Click(app);Validate(app);
+                if(app=="Барахолка")Click("Б/у rtx5070");
+                if(app=="Моя мастерская"){
+                    Click("Взять кредит   $1000");Validate("Debt");Click("Внести $250");
+                    if(home.debt!=750)throw new Exception("Partial repayment");
+                    Click("Погасить долг");
+                }
+                Click("Закрыть окно");
+            }
+            Click("В гараж");
+            if(!game.Layout.boxes[0].used||!game.Layout.Unbox((Item)8))throw new Exception("Used purchase");
+            Draw();Click("Осмотреть");Click("Назад");
+            if(!game.Layout.Part(game.Layout.Held).uncheckedPart)throw new Exception("Skipped inspection");
+            Click("Осмотреть");
+            var swipe=host.Find("Осмотр детали").GetComponent<TouchArea>();
+            for(int i=0;i<30;i++)swipe.onDelta(new Vector2(36*S,0));
+            Click("Назад");
+            if(game.Layout.Part(game.Layout.Held).uncheckedPart)throw new Exception("Used inspection");
+            if(!game.Layout.Stow(game)&&!game.Layout.Discard())throw new Exception("Used part disposition");
+            game.StartJob(4);BenchFixture();Click("Этапы сборки");Validate("Bench");
+            Go(Page.Room);
+            insetPreview=false;
+        }
+        LayoutPass(false);
+        game=career;Go(Page.Room);OpenDesk();Click("Моя мастерская");Shot("Finance");Click("Закрыть окно");
         theme=0;Tint();Draw();
         Click("Почта / Заказы");Shot("PersonalWinOS");Shot("PersonalMailShop");
         Shot("RepairOrder");Shot("Orders");Shot("OrdersV4");
@@ -351,6 +547,11 @@ public partial class PCGame
             var shelf=host.GetComponentInChildren<ScrollRect>();
             if(!shelf||!shelf.horizontal||shelf.vertical||ShelfTop/H<.70f||ShelfTop/H>.75f)
                 throw new Exception("Shelf layout "+W);
+            if(game.Catalog&&LoosePart.Supported(game.Part)){
+                var first=shelf.content.GetChild(0).GetComponent<Button>();
+                if(!first||!first.GetComponentInChildren<RawImage>().texture)throw new Exception("Catalog card");
+                return;
+            }
             int found=0;
             foreach(var button in host.GetComponentsInChildren<Button>()){
                 if(!button.name.StartsWith("Деталь "))continue;
@@ -366,7 +567,7 @@ public partial class PCGame
                     title|=label.text==item.Title;
                     spec|=label.text==item.specLine;
                     year|=label.text==item.year+" г.";
-                    price|=label.text==Money(item.price);
+                    price|=label.text==Money(game.Price(high));
                     badge|=label.text==(reason==""?"Подходит":reason);
                     if(label.cachedTextGenerator.lineCount>1)throw new Exception("Card line wraps "+label.text);
                 }
@@ -386,7 +587,7 @@ public partial class PCGame
                     Click("ОЗУ  × "+game.RamCount+"   ›");
                     PlaceSelected("Деталь 1");
                     int visible=0;
-                    foreach(Transform stick in pc.Find("ram_base"))if(stick.gameObject.activeInHierarchy)visible++;
+                    foreach(Transform stick in pc.Find("HD ram_bare"))if(stick.name!="Nameplate"&&stick.gameObject.activeInHierarchy)visible++;
                     if(visible!=count)throw new Exception("Visible sticks "+visible);
                     Click("Снять");
                 }
@@ -441,6 +642,11 @@ public partial class PCGame
         Click("К корпусу");
         rig.MoveCamera(.35f);rig.Tick(Center,false);
         canvas.enabled=false;
+        rig.PanelState(true);rig.Tick(Center,false);
+        View("V7_PC_Era2008",pc.TransformPoint(-.95f,3.15f,-8.7f),pc.TransformPoint(0,2.2f,0),33);
+        Shot("V7_PC_Era2008_Fixed");Shot("V7_PC_Era2008_NoGlare");
+        View("V7_PCCloseUpPBR",pc.TransformPoint(3.55f,4.1f,-8.75f),pc.TransformPoint(-.16f,2.08f,0),32.7f);
+        rig.PanelState(false);rig.Tick(Center,false);
         View("WorkbenchDynamicCables",new Vector3(-6,11,-11),new Vector3(.1f,1.3f,.6f),39);
         cam.fieldOfView=29;canvas.enabled=true;rig.Tick(Center,false);
         if(OS.rgbMode!=RGBMode.Orange)throw new Exception("RGB in properties");
@@ -458,11 +664,11 @@ public partial class PCGame
         Click("Свернуть");if(benchScene.Active)throw new Exception("Hidden render");
         Click("Вкладка Bench3D");AdvanceOS(.55f);Shot("BenchmarkLive");AdvanceOS(1.1f);Shot("BenchmarkBase");
         if(OS.score<=0)throw new Exception("Benchmark");
-        Click("Извлечь USB");Click("К корпусу");Shot("Ready");CheckBuild(7);
+        Click("Извлечь USB");Click("К корпусу");Shot("Ready");CheckBuild(3);
         Click("Выдать клиенту");
-        if(career.done!=1||career.balance!=1637)throw new Exception("Incorrect receipt "+career.balance);
+        if(career.done!=1||career.balance!=893)throw new Exception("Incorrect receipt "+career.balance);
         Shot("Receipt");Shot("ReceiptV4");
-        if(!host.Find("Чек заказа")||receiptItems.Count!=3||profit!=337||expense!=813||charges!=0)
+        if(!host.Find("Чек заказа")||receiptItems.Count!=3||profit!=143||expense!=385||charges!=0)
             throw new Exception("Receipt totals");
         Click("Продолжить");
         game.Cancel();game.StartJob(1);BenchFixture();
@@ -505,7 +711,7 @@ public partial class PCGame
         Debug.Log("PASS ten dust hit regions, camera lock and release");
         game.Cancel();
         var client=career;
-        foreach(int year in new[]{2008,2012,2015,2024}){
+        foreach(int year in new[]{2008,2012,2016,2023}){
             game=new Workshop{startYear=year};
             Go(Page.Room);OpenDesk();
             var market=(RectTransform)host.Find("Барахолка");
@@ -590,7 +796,7 @@ public partial class PCGame
         game=new Workshop{startYear=2024,difficulty=AssemblyDifficulty.Standard};
         Go(Page.Room);
         OpenDesk();Click("Магазин");Click("Периферия");Click("Периферия 3");Click("Периферия 3");Click("В гараж");
-        if(game.balance!=920||!game.Layout.On((Item)((int)Item.Copies+3),2,game)||!game.Layout.On(Item.ProDisplay,2,game))throw new Exception("Peripheral purchase");
+        if(game.balance!=780||!game.Layout.On((Item)((int)Item.Copies+3),2,game)||!game.Layout.On(Item.ProDisplay,2,game))throw new Exception("Peripheral purchase");
         var delivery=game.Layout.At(Item.ProDisplay);
         AimAt(delivery.x,3,delivery.z);Click("Использовать");
         if(page!=Page.NoSignal)throw new Exception("Loose display signal");
@@ -624,7 +830,7 @@ public partial class PCGame
         if(page!=Page.Monitor||game.localPC||OS.page!=OSPage.Desktop)throw new Exception("Wrong HDMI owner");
         Debug.Log("PASS shop, shelf aim, rear port guards and client display");
         // Exercise the real renderers with both purchased tiers and an active placement ghost.
-        game=new Workshop{balance=8000};
+        game=new Workshop{balance=8000,startYear=2026}.EnableCatalog();
         var loaded=game.Layout;
         game.StartJob(2);
         if(!loaded.Take(Item.ClientPC,game)||!loaded.Place(game,3.55f,0))throw new Exception("Stress case");
@@ -642,6 +848,9 @@ public partial class PCGame
         JsonUtility.FromJsonOverwrite("{\"sticks\":4}",game);
         game.Personal.sticks=4;
         foreach(int slot in new[]{0,1,3,5,6,7})game.choice[slot]=game.Personal.parts[slot]=true;
+        game.installed[0]="x870e20262";game.installed[1]="9950x3d";
+        game.installed[6]="rtx5090";game.installed[5]="cool2026_0";
+        game.Personal.installed=(string[])game.installed.Clone();
         Go(Page.Bench);verify?.Invoke("FullBench",host);Go(Page.Room);
         AimAt(-3.1f,.2f,-2.14f);Click("Взять");AimAt(-3.1f,0,-2.14f);
         for(int i=0;i<15;i++)WalkFrame(.02f);
@@ -675,6 +884,12 @@ public partial class PCGame
             eye=new Vector3(x,7.3f,-10);yaw=0;pitch=Mathf.Atan2(7.3f-y,10+z)*Mathf.Rad2Deg;
             WalkFrame(0);
         }
+        void AimDeskTower(){
+            var p=game.Layout.At(Item.PersonalPC);
+            AimAt(p.x,2,p.z);
+            if(!deskLeads||!deskLeads.gameObject.activeSelf||aimed!=(int)Item.PersonalPC)throw new Exception("Tower wiring");
+            Click("Задние кабели");
+        }
         foreach(var item in new[]{Item.Keyboard,Item.Mouse,Item.Display}){
             var p=game.Layout.At(item);
             float mid=Carryable.Size(item).y*.55f;
@@ -688,7 +903,7 @@ public partial class PCGame
             if(item==Item.Mouse)for(int turn=0;turn<3;turn++)Click("Повернуть 90°");
             AimAt(p.x,0,p.z);Click("Поставить");
         }
-        Click("Задние кабели");
+        AimDeskTower();
         for(int i=1;i<4;i++)Click("Порт "+i);
         Click("Готово");
         var original=game.Layout.At(Item.PersonalPC);
@@ -712,15 +927,15 @@ public partial class PCGame
         Click("Открыть корпус");Click("Следующая деталь");Click("Следующая деталь");
         PlaceSelected("Замена 1");Click("Оплётка");Shot("PersonalUpgrade");Click("Закрыть корпус");Click("Назад");
         AimAt(3.55f,2,0);Click("Взять");AimAt(original.x,0,original.z);Click("Поставить");
-        Click("Задние кабели");
+        AimDeskTower();
         if(!rearMode||OS.Connected(0))throw new Exception("Missing AC warning");
         Click("Порт 0");Click("Готово");OpenDesk();
         if(game.Personal.disk.Signal)throw new Exception("No signal");
         Shot("NoSignal");Shot("NoSignalV2");Click("В гараж");
-        Click("Задние кабели");Click("Порт 1");Click("Готово");OpenDesk();
+        AimDeskTower();Click("Порт 1");Click("Готово");OpenDesk();
         if(OS.InputReady)throw new Exception("Missing USB warning");
         Shot("MissingUSB");Click("В гараж");
-        Click("Задние кабели");Click("Порт 2");Click("Порт 3");
+        AimDeskTower();Click("Порт 2");Click("Порт 3");
         rig.MoveCamera(.35f);rig.Tick(Center,false);TrackPorts();
         Shot("RearCables");Shot("RearCablesV2");
         for(int i=0;i<4;i++){
@@ -801,12 +1016,12 @@ public partial class PCGame
         Click("Пуск");if(!startOpen)throw new Exception("Start menu");Shot("WinOS_2013");
         Click("Пуск ShieldScan");Click("Сканировать");AdvanceOS(1);Shot("ScanLive");
         AdvanceOS(1.1f);Shot("ShieldScan");Click("Очистить");Shot("Protected");DeliverUI();
-        game=new Workshop{balance=4200,day=10*Workshop.DaysPerYear+2};
+        game=new Workshop{balance=4200,startYear=2016,day=2};
         game.StartJob(4);BenchFixture();PlaceSelected("Деталь 2");
         Click("Питание / Монитор");Click("BIOS");Shot("UEFI_2018");Click("Сохранить и загрузить");Click("Bench3D");
         Click("Запустить тест");AdvanceOS(2.1f);Shot("GamingLive");Shot("WinOS_2018");
         AdvanceOS(1);Shot("Benchmark");DeliverUI();
-        game=new Workshop{day=16*Workshop.DaysPerYear+2,balance=5000};
+        game=new Workshop{startYear=2023,day=2,balance=5000};
         game.StartJob(0);BenchFixture();
         for(int i=0;i<9;i++)PlaceSelected(i==3||i==6||i==7?"Деталь 2":"Деталь 1");
         Click("Питание / Монитор");Click("Продолжить загрузку");Click("Вставить USB-флешку");
@@ -814,7 +1029,7 @@ public partial class PCGame
         if(game.CanDeliver)throw new Exception("Gaming build skipped benchmark");
         Click("Извлечь USB");Click("Bench3D");Click("Запустить тест");AdvanceOS(3.1f);DeliverUI();
         Debug.Log("PASS complete gaming assembly through WinOS");
-        game=new Workshop{day=16*Workshop.DaysPerYear+1};game.StartJob(2);BenchFixture();
+        game=new Workshop{startYear=2023,day=1};game.StartJob(2);BenchFixture();
         Click("Питание / Монитор");AdvanceOS(1.7f);Shot("Boot_2024");
         Click("BIOS");Click("Разгон");Click("CPU +MHz +");Click("GPU +MHz +");Click("Применить");
         Shot("UEFI_OC_2024");Click("Сохранить и загрузить");
@@ -904,6 +1119,7 @@ public partial class PCGame
         theme=1;Tint();Go(Page.Menu);Shot("LightMenu");
         theme=2;Tint();Go(Page.Menu);Shot("NightMenu");
         rt.Release();rt=new RenderTexture(1600,720,24);cam.targetTexture=rt;
+        LayoutPass(true);
         game=new Workshop{sandbox=true};game.StartJob(0);
         for(int i=0;i<9;i++)if(!game.Fit())throw new Exception("Sandbox fixture");
         BenchFixture();Click("Питание / Монитор");Click("Продолжить загрузку");
@@ -1010,6 +1226,7 @@ public partial class PCGame
         Debug.Log("PASS component cards, compatibility, installed details, 16:9 and 20:9");
         Debug.Log("PASS realistic bench targets, zoom, paste and cable pairs");
         cam.targetTexture=null;rt.Release();
+        Destroy(overlay.gameObject);
         if(hiddenControls!="")throw new Exception("Carry controls occluded"+hiddenControls);
     }
 }

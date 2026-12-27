@@ -15,13 +15,27 @@ Select-String -Path $log -Pattern 'PASS rules|APK verified by Unity'
 $sdk = Join-Path (Split-Path $Editor) 'Data\PlaybackEngines\AndroidPlayer'
 $env:JAVA_HOME = Join-Path $sdk 'OpenJDK'
 $tools = Join-Path $sdk 'SDK\build-tools\36.0.0'
-$apk = Join-Path $PSScriptRoot 'Builds\PC-Creator-X-0.6.0.apk'
+$apk = Join-Path $PSScriptRoot 'Builds\PC-Creator-X-0.7.0.apk'
 if ($Release) {
     & "$PSScriptRoot\Sign-Android.ps1" -Editor $Editor
-    $apk=Join-Path $PSScriptRoot 'Builds\Release\pc-creator-x-0.6.0.apk'
+    $apk=Join-Path $PSScriptRoot 'Builds\Release\pc-creator-x-0.7.0.apk'
 }
-& "$tools\apksigner.bat" verify --verbose $apk
-if ($LASTEXITCODE) {throw 'Подпись APK не прошла проверку'}
-& "$tools\aapt.exe" dump badging $apk | Select-String "^package:|^native-code:|^sdkVersion:|^application-label:"
-if ($LASTEXITCODE) {throw 'Ошибка чтения манифеста'}
+function Get-VerifiedApkSigner([string]$Path) {
+    $result = & "$tools\apksigner.bat" verify --verbose --print-certs $Path
+    if ($LASTEXITCODE -or !($result -match '^Verified using v2 scheme .*: true$')) {throw "APK v2 verification failed for $Path"}
+    $signer = $result -match '^Signer #1 certificate SHA-256 digest: '
+    if (!$signer) {throw "Missing signing certificate for $Path"}
+    Write-Host "APK v2 verified. $signer"
+    return $signer[0]
+}
+$signer = Get-VerifiedApkSigner $apk
+$previous = Join-Path $PSScriptRoot 'Builds\PC-Creator-X-0.6.0.apk'
+if (!$Release -and (Test-Path -LiteralPath $previous)) {
+    if ($signer -ne (Get-VerifiedApkSigner $previous)) {throw 'Signing certificate changed since 0.6.0'}
+}
+$manifest = & "$tools\aapt.exe" dump badging $apk
+if ($LASTEXITCODE -or !($manifest -match "^package: name='com\.pccreatormobile\.pccreatorx' versionCode='7' versionName='0\.7\.0'")) {
+    throw 'Unexpected Android package name or version'
+}
+$manifest | Select-String "^package:|^native-code:|^sdkVersion:|^application-label:"
 Get-FileHash -LiteralPath $apk -Algorithm SHA256 | Format-List Path,Hash

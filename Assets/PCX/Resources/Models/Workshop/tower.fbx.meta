@@ -42,6 +42,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Powder
+    second: {fileID: 2100000, guid: d053dfdbe3068fa4a81af19cb5b7a679, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: RGB
     second: {fileID: 2100000, guid: 2fc7f7858a4de2a4c9226306b2fbaa71, type: 2}
   - first:
@@ -54,6 +59,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Teal
     second: {fileID: 2100000, guid: 1585e5078388a4940ae92120c526df11, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Vent
+    second: {fileID: 2100000, guid: cfe821207e462664387b36528548fde4, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0

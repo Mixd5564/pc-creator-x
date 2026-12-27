@@ -38,7 +38,7 @@ public sealed class LivingProps:MonoBehaviour
             block.SetTexture("_EmissionMap",image);
         }
         block.SetColor("_BaseColor",On?Color.gray:Color.black);
-        block.SetColor("_EmissionColor",On?Color.white:Color.black);
+        block.SetColor("_EmissionColor",On?Color.white*1.65f:Color.black);
         screen.SetPropertyBlock(block,slot);
         block.Clear();
         Color light=On?new Color(.05f,1,.2f):new Color(1,.26f,.015f);
@@ -101,17 +101,17 @@ public partial class PCGame
             Draw();
         }else if(atTV){
             rig.living.Power(!Application.isBatchMode);
-            fx.Play("switch_click");
+            fx.Play("light_switch");
             LivingAim(new Ray(eye,cam.transform.forward));
         }else return false;
         return true;
     }
     void LivingHud(){
         atCouch=false;
-        channel=Btn("Канал",W/2+56,H-Y-111,177,71,()=>{
+        channel=Btn("Канал",(L+R)/2+56,Y+603,205,84,()=>{
             rig.living.Next(!Application.isBatchMode);
             placementNote.text=rig.living.Caption;
-            fx.Play("switch_click");
+            fx.Play("ui_tab");
         },true);
         if(!confirmRest)return;
         Panel(0,0,W,H,ink,.68f).raycastTarget=true;

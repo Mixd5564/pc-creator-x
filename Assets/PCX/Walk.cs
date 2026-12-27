@@ -9,7 +9,8 @@ public partial class PCGame
     Transform objective;
     Vector2 movement,velocity;
     float yaw,pitch,stride;
-    int sensitivity=1,closest=-1;
+    int sensitivity=50,closest=-1;
+    float markerScale;
     TouchArea stick,look;
     readonly RectTransform[] signs=new RectTransform[3];
     RectTransform knob;
@@ -17,6 +18,10 @@ public partial class PCGame
     float hintTime;
     Button use,deskLeads;
     Text actionLabel;
+    Glyph actionGlyph;
+    CanvasGroup actionFade;
+    Symbol lastGlyph;
+    string lastAction;
     static Vector3 Spawn=>new Vector3(-1.4f,7.3f,-24.6f);
     void SpawnPlayer(){
         eye=Spawn;yaw=3;pitch=10;stride=0;movement=velocity=Vector2.zero;
@@ -57,7 +62,7 @@ public partial class PCGame
         eye=next;
     }
     void RotateView(Vector2 delta){
-        float speed=(sensitivity==0?.108f:sensitivity==1?.17f:.24f)/S;
+        float speed=(sensitivity<=50?Mathf.Lerp(.108f,.17f,sensitivity/50f):Mathf.Lerp(.17f,.24f,(sensitivity-50)/50f))/S;
         yaw=Mathf.Repeat(yaw+delta.x*speed,360);
         pitch=Mathf.Clamp(pitch-delta.y*speed,-68,74);
         hintTime=Mathf.Min(hintTime,.35f);
@@ -99,14 +104,19 @@ public partial class PCGame
             signs[i].gameObject.SetActive(target==i);
             if(i==target){
                 var pos=cam.WorldToScreenPoint(Garage.Stations[i]+Vector3.up*4.4f);
-                signs[i].anchoredPosition=new Vector2(Mathf.Clamp(pos.x/S-105,L,R-210),-Mathf.Clamp(H-pos.y/S-26,Y+105,Y+270));
+                signs[i].anchoredPosition=new Vector2(Mathf.Clamp(pos.x/S-105,L+330,R-454),-Mathf.Clamp(H-pos.y/S-26,Y+164,Y+258));
             }
         }
         rig.Highlight(target,dt);
         closest=target;
-        if(deskLeads)deskLeads.gameObject.SetActive(target==0||!game.Personal.disk.AllConnected);
         rig.UpdateRelease(dt);
         Aim(dt);
+        if(deskLeads)deskLeads.gameObject.SetActive(aimed==(int)Item.PersonalPC);
+        if(aimed>=0&&target>=0&&signs[target])signs[target].gameObject.SetActive(false);
+        bool focused=target==Garage.Goal(game)||aimed>=0&&game.Layout.At((Item)aimed).Table==Garage.Goal(game);
+        float desired=focused?0:.48f;
+        markerScale=dt==0?desired:Mathf.MoveTowards(markerScale,desired,dt*2.6f);
+        objective.localScale=Vector3.one*Mathf.SmoothStep(0,.48f,markerScale/.48f);
         aimedSwitch=null;
         var ray=new Ray(cam.transform.position,cam.transform.forward);
         foreach(var button in rig.switches){
@@ -119,6 +129,18 @@ public partial class PCGame
             swipeHint.alpha=0;
         }
         LivingAim(ray);
+        Symbol glyph=aimedSwitch?Symbol.Sun:atTV?Symbol.Screen:atCouch?Symbol.Day:
+            appliance!=Kitchen.Target.None?Symbol.Power:aimed>=0?Symbol.Cube:closest==1?Symbol.Tools:Symbol.Board;
+        if(!use.gameObject.activeSelf)actionFade.alpha=0;
+        else{
+            if(lastAction!=actionLabel.text||lastGlyph!=glyph){
+                lastGlyph=actionGlyph.symbol=glyph;
+                actionGlyph.SetVerticesDirty();
+                lastAction=actionLabel.text;
+                actionFade.alpha=.25f;
+            }
+            actionFade.alpha=dt==0?1:Mathf.MoveTowards(actionFade.alpha,1,dt*7);
+        }
         if(!confirmRest&&!busy&&keyboard!=null&&keyboard.eKey.wasPressedThisFrame){
             if(game.Layout.Carrying)PutItem();
             else if(use.gameObject.activeSelf)UseTarget();
@@ -147,27 +169,45 @@ public partial class PCGame
         view.raycastTarget=true;look=view.gameObject.AddComponent<TouchArea>();
         look.onDelta=RotateView;
         look.onTap=_=>{if(aimedSwitch)UseTarget();};
-        ActionIcon("Пауза",Symbol.Pause,L,Y+25,68,()=>Go(Page.Pause));
-        Tile(L+80,Y+25,game.sandbox?242:352,68,ink,.91f);
-        Icon(Symbol.House,L+99,Y+43,31,accentText);
-        Txt(game.sandbox?"Песочница":Workshop.Rooms[game.room]+"   /   "+game.Calendar,L+145,Y+27,game.sandbox?168:273,64,22,white,1);
+        float top=Y+17;
+        ActionIcon("Пауза",Symbol.Pause,L,top,60,()=>Go(Page.Pause));
+        var title=Tile(L+70,top,226,60,ink,.94f);
+        Icon(Symbol.House,14,15,30,accentText,title.transform);
+        Txt(game.sandbox?"Песочница":Workshop.Rooms[game.room],53,2,168,30,20,white,1,A.MiddleLeft,title.transform);
+        Txt(game.Calendar+"  ·  "+game.WorkTime,53,30,170,26,16,muted,1,A.MiddleLeft,title.transform);
+        bool energy=game.energySeconds>0;
+        float right=R-70-(energy?169:0);
         if(!game.sandbox){
-            var funds=Tile(R-231,Y+25,231,68,ink,.94f);
-            Icon(Symbol.Wallet,21,19,30,blue,funds.transform);
-            Txt(Money(game.balance),64,0,141,68,25,blue,1,A.MiddleRight,funds.transform);
+            right-=154;
+            var funds=Tile(right,top,144,60,ink,.95f);
+            Icon(Symbol.Wallet,12,17,26,good,funds.transform);
+            Txt(Money(game.balance),42,0,89,60,22,game.balance<0?danger:good,1,A.MiddleRight,funds.transform);
         }
-        RadioButton(R-164,Y+117,164);
-        float start=L+446,width=R-start-245;
-        Tile(start,Y+25,width,68,ink,.91f);
-        Icon(Symbol.Target,start+14,Y+44,30,accentText);
-        var hintText=Txt(Garage.Objective(game),start+56,Y+26,width-65,66,21,white,1);
-        hintText.resizeTextForBestFit=true;hintText.resizeTextMinSize=14;hintText.resizeTextMaxSize=21;
+        ActionIcon("Радио",radio&&sound?Symbol.Sound:Symbol.Mute,R-60,top,60,()=>{
+            radio=!radio;Save();Draw();
+        },radio&&sound,sound);
+        float start=L+306,width=right-start-10;
+        var goal=Tile(start,top,width,60,ink,.95f);
+        Icon(Symbol.Target,14,14,28,accentText,goal.transform);
+        string goalText=!game.Layout.Carrying&&game.Catalog&&!game.sandbox&&game.CanAdvance?
+            "Моя мастерская  ·  Доступен "+game.NextYear+" год":Garage.Objective(game);
+        var hintText=Txt(goalText,51,0,width-67,53,19,white,1,A.MiddleLeft,goal.transform);
+        hintText.resizeTextMinSize=14;
+        Tile(52,52,width-71,4,line,1,goal.transform,2);
+        float progress=game.job<0?0:Mathf.Clamp01((float)game.CompletedSteps/game.Steps);
+        if(progress>0)Tile(52,52,(width-71)*progress,4,blue,1,goal.transform,2);
+        if(!game.sandbox&&game.balance<0){
+            var alert=Tile((L+R)/2-282,Y+90,564,60,dark,.94f);
+            Icon(Symbol.Bank,16,15,30,warning,alert.transform);
+            Txt(game.debt==0?"Минус на счёте · Возьмите кредит или продайте детали":"Минус на счёте · Продайте детали или возьмите сервисный заказ",
+                56,0,492,60,18,warning,1,A.MiddleCenter,alert.transform);
+        }
         if(!game.Layout.Carrying){
             if(game.CanHandOver&&game.OnIntake)Btn("Выдать клиенту",L,Y+111,254,64,Finish,true,true,22,"Success");
             else if(game.Layout.Bench(game)>=0)Btn("К верстаку",L,Y+111,254,64,()=>Visit(1));
             if(!game.Manual&&game.Layout.Waiting(-1))Btn("Распаковать все на верстак",L,Y+186,321,58,OpenBundle,true,true,19);
             if(game.Layout.On(Item.PersonalPC,0,game))
-                deskLeads=Btn("Задние кабели",R-232,Y+186,232,58,RearDesk,!game.Personal.disk.AllConnected,true,19);
+                deskLeads=Btn("Задние кабели",R-232,Y+103,232,58,RearDesk,!game.Personal.disk.AllConnected,true,19);
         }
         for(int i=0;i<3;i++){
             signs[i]=null;
@@ -177,12 +217,12 @@ public partial class PCGame
             CardSkin(mark.GetComponent<Image>(),.96f);
             Icon(i==0?Symbol.Board:i==1?Symbol.Chip:Symbol.Wallet,15,12,28,accentText,mark.transform);
             Txt(Garage.Names[i],54,0,145,52,21,white,1,A.MiddleLeft,mark.transform);
-            Circle(99,60,12,gold,1,mark.transform);
+            Circle(99,60,12,blue,1,mark.transform);
             signs[i]=(RectTransform)mark.transform;
         }
         Circle(W/2-6,H/2-6,12,0x040608,.62f);
         Circle(W/2-3.5f,H/2-3.5f,7,0xffffff);
-        float cx=L+126,cy=H-Y-145;
+        float cx=L+126,cy=Y+575;
         var pad=Circle(cx-110,cy-110,220,ink,.48f);
         Circle(cx-104,cy-104,208,white,.16f);
         Circle(cx-100,cy-100,200,ink,.55f);
@@ -190,7 +230,7 @@ public partial class PCGame
             float a=i*Mathf.PI/2;
             Circle(cx+Mathf.Cos(a)*84-4,cy+Mathf.Sin(a)*84-4,8,white,.7f);
         }
-        knob=Circle(cx-45,cy-45,90,gold,.92f).rectTransform;
+        knob=Circle(cx-45,cy-45,90,blue,.92f).rectTransform;
         var touch=Panel(cx-131,cy-131,262,262,ink,0);
         touch.raycastTarget=true;stick=touch.gameObject.AddComponent<TouchArea>();
         stick.onPosition=pos=>{
@@ -201,18 +241,19 @@ public partial class PCGame
         closest=-2;
         aimed=-2;
         aimedSwitch=null;
-        use=Btn("",W/2-233,H-Y-111,273,71,UseTarget);
+        use=Btn("",(L+R)/2-272,Y+603,316,84,UseTarget);
+        actionFade=use.gameObject.AddComponent<CanvasGroup>();
         use.name="Использовать";
-        Icon(Symbol.Target,15,20,30,blue,use.transform);
-        actionLabel=Txt("",53,0,209,71,21,white,1,A.MiddleLeft,use.transform);
+        actionGlyph=Icon(Symbol.Target,16,24,36,blue,use.transform);
+        actionLabel=Txt("",64,0,239,84,23,white,1,A.MiddleLeft,use.transform);
         actionLabel.resizeTextForBestFit=true;
         actionLabel.resizeTextMinSize=15;
-        actionLabel.resizeTextMaxSize=21;
+        actionLabel.resizeTextMaxSize=23;
         CarryHud();
-        var hint=Tile(R-300,H-Y-106,300,69,ink,.78f);
+        var hint=Tile(R-280,Y+613,280,69,ink,.78f);
         swipeHint=hint.gameObject.AddComponent<CanvasGroup>();hintTime=5;
         Icon(Symbol.Arrows,17,19,30,white,hint.transform);
-        Txt("Проведите для обзора",60,0,230,69,19,white,1,A.MiddleLeft,hint.transform);
+        Txt("Проведите для обзора",60,0,212,69,19,white,1,A.MiddleLeft,hint.transform);
         LivingHud();
     }
     void Pause(){

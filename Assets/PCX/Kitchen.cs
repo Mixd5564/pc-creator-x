@@ -87,7 +87,7 @@ public sealed class Kitchen
             case Target.Kettle when !Boiling:
                 boil=2.5f;steam.Play();sound?.Play("kettle_boil");break;
             case Target.Mug when Ready:
-                cup.gameObject.SetActive(false);w.Drink();sound?.Play("sip");break;
+                cup.gameObject.SetActive(false);w.Drink();sound?.Play("coffee_sip");break;
             case Target.Oven when !Heating:
                 heat=3;sound?.Play("microwave_hum");break;
             default:return false;
@@ -131,6 +131,7 @@ public partial class PCGame
     float deliveryUntil;
     bool Delivered(bool success){
         if(success){
+            if(OS.page==OSPage.Store||OS.page==OSPage.Market)fx.Play("cash_register");
             fx.Play("courier_bell");
             deliveryUntil=Time.unscaledTime+2.6f;
         }
@@ -139,15 +140,16 @@ public partial class PCGame
     void AmbientHud(){
         energyTimer=null;
         if(page!=Page.Room&&page!=Page.Monitor&&page!=Page.Bench)return;
-        if(page!=Page.Bench&&deliveryUntil>Time.unscaledTime){
+        if(page==Page.Room&&game.balance>=0&&deliveryUntil>Time.unscaledTime){
             var banner=Tile(W/2-195,Y+105,390,50,ink,.96f);
             Txt("Доставка на столе приёмки",0,0,390,50,20,accentText,1,TextAnchor.MiddleCenter,banner.transform);
             Destroy(banner.gameObject,deliveryUntil-Time.unscaledTime);
         }
         if(page!=Page.Room||(home??game).energySeconds<=0)return;
-        var buff=Tile(L,H-Y-324,246,48,ink,.89f);
-        Icon(Symbol.Sun,12,10,28,gold,buff.transform);
-        energyTimer=Txt("",48,0,190,48,19,white,1,TextAnchor.MiddleLeft,buff.transform);
+        var buff=Tile(R-229,Y+17,159,60,ink,.95f);
+        Icon(Symbol.Sun,13,16,28,warning,buff.transform);
+        Txt("Бодрость",50,2,103,28,17,muted,1,TextAnchor.MiddleLeft,buff.transform);
+        energyTimer=Txt("",50,26,103,31,21,warning,1,TextAnchor.MiddleLeft,buff.transform);
         secondsShown=-1;
         EnergyTimer(game);
     }
@@ -157,6 +159,6 @@ public partial class PCGame
         if(seconds==secondsShown)return;
         secondsShown=seconds;
         if(seconds==0)energyTimer.transform.parent.gameObject.SetActive(false);
-        else energyTimer.text=$"Бодрость   {seconds/60}:{seconds%60:00}";
+        else energyTimer.text=$"{seconds/60}:{seconds%60:00}";
     }
 }

@@ -33,6 +33,7 @@ public sealed partial class VirtualOS
     public bool TimedBios(Workshop w)=>page==OSPage.Bios&&w.Failed(Breakdown.OverheatCPU);
     public int CpuTemp(Workshop w,float load=0)=>w.Failed(Breakdown.OverheatCPU)?101:
         Mathf.RoundToInt((w.Hot?76:36)+(w.choice[1]?4:0)+load*(w.Hot?32:34)+
+            (w.Catalog&&w.Selected(1).tdp>w.Selected(5).capacity?load*35:0)+
             cpuBoost*(.18f+.42f*load)+voltage*3);
     public int GpuTemp(Workshop w,float load)=>Mathf.RoundToInt(33+load*(w.choice[6]?44:35)+
         gpuBoost*(.15f+.4f*load)+voltage*2);

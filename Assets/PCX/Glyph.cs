@@ -2,7 +2,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 public enum Symbol { Case,Cube,Tools,Book,Next,Back,House,Close,Plus,Check,Turn,Zoom,Minus,Undo,
-    Wallet,Day,Target,Screen,Board,Dust,Shield,Gpu,User,Bank,Sound,Mute,Pause,Play,Arrows,Sun,Download,Chip,Power,Previous,Usb,Wifi,Document,Bin,Tune }
+    Wallet,Day,Target,Screen,Board,Dust,Shield,Gpu,User,Bank,Sound,Mute,Pause,Play,Arrows,Sun,Download,Chip,Power,Previous,Usb,Wifi,Document,Bin,Tune,Gamepad,Vibrate }
 
 [RequireComponent(typeof(CanvasRenderer))]
 public sealed class Glyph : MaskableGraphic
@@ -76,6 +76,12 @@ public sealed class Glyph : MaskableGraphic
             case Symbol.Board: Rect(5,4,14,17);Rect(9,2,6,4);Path(9,11,15,11);Path(9,16,13,16);break;
             case Symbol.Dust: Path(9,4,11,11,17,13,11,15,9,21,7,15,2,13,7,11,9,4);Path(18,2,18,9);Path(15,6,21,6);Dot(19,18,1.6f);break;
             case Symbol.Shield: Path(12,2,21,6,20,14,17,19,12,22,7,19,4,14,3,6,12,2);Path(8,12,11,15,16,9);break;
+            case Symbol.Gamepad:
+                Path(7,6,17,6,20,8,22,17,21,19,19,19,15,15,9,15,5,19,3,19,2,17,4,8,7,6);
+                Path(6,10.5f,10,10.5f);Path(8,8.5f,8,12.5f);Dot(15,11.5f,1.15f);Dot(17.5f,9,1.15f);break;
+            case Symbol.Vibrate:
+                Path(8,3,16,3,17,4,17,20,16,21,8,21,7,20,7,4,8,3);Path(11,18,13,18);
+                Path(4,7,2,10,4,14,2,17);Path(20,7,22,10,20,14,22,17);break;
             case Symbol.Tune: Arc(12,13,9,180,360);Path(12,13,17,7);Dot(12,13,2);Path(4,17,20,17);break;
             case Symbol.Gpu: Rect(3,6,19,12);Arc(9,12,3);Arc(17,12,3);Path(3,3,3,21);Path(8,20,17,20);break;
             case Symbol.User: Arc(12,7,4);Arc(12,22,8,0,180);break;

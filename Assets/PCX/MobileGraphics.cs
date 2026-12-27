@@ -5,7 +5,7 @@ using UnityEngine.UI;
 
 public partial class PCGame
 {
-    static readonly string[] Presets={"Низкое","Среднее","Высокое"};
+    static readonly string[] Presets={"Низкая","Средняя","Высокая"};
     static readonly float[] Scales={.75f,.9f,1f};
     int graphicsLevel;
     bool showFps;
@@ -26,18 +26,27 @@ public partial class PCGame
         showFps=PlayerPrefs.GetInt("fps",0)!=0;
         SetGraphics(PlayerPrefs.GetInt("graphics",2));
     }
+    void ChooseGraphics(int index){
+        SetGraphics(index);
+        PlayerPrefs.SetInt("graphics",graphicsLevel);
+        PlayerPrefs.Save();
+        Draw();
+    }
     void SetGraphics(int index){
         graphicsLevel=Mathf.Clamp(index,0,2);
         mobile.renderScale=Scales[graphicsLevel];
-        RenderSettings.sun.shadows=graphicsLevel==0?LightShadows.None:
-            graphicsLevel==1?LightShadows.Hard:LightShadows.Soft;
+        mobile.msaaSampleCount=1<<graphicsLevel;
+        mobile.mainLightShadowmapResolution=512<<graphicsLevel;
+        // Both URP assets list full, half-resolution and no SSAO in that order.
+        cam.GetUniversalAdditionalCameraData().SetRenderer(2-graphicsLevel);
+        RenderSettings.sun.shadows=graphicsLevel==2?LightShadows.Soft:LightShadows.Hard;
         bloom.active=graphicsLevel>0;
-        bloom.intensity.Override(graphicsLevel==2?.22f:.11f);
+        bloom.highQualityFiltering.Override(graphicsLevel==2);
     }
     void FpsOverlay(){
         fpsLabel=null;
         if(!showFps)return;
-        float y=page==Page.Bench||page==Page.Monitor?Y+693:Y+1;
+        float y=page==Page.Bench||page==Page.Monitor?Y+693:page==Page.Room?Y+78:Y+1;
         Tile(R-96,y,94,25,0x051520,.9f,null,5);
         fpsLabel=Txt(fpsValues[lastFps],R-96,y,94,25,16,0x84f2be,1,TextAnchor.MiddleCenter);
     }

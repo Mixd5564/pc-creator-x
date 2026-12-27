@@ -210,3 +210,135 @@ def hd(g,part,pro=False):
         b(C,-20,34,-11,2,20,13,1)
         b('Amber',-21.4,39,-11,1,5,2)
         d(A,(-21,29,-11),3,1,2,'x',12)
+
+def epochs(g, fan):
+    """Alternate assemblies in millimetres using the same screw and connector datums."""
+    from mathutils import Vector
+    b,d,export=g.box,g.round_part,g.export
+    a,c,k,p='Alloy','Carbon','Copper','PCB'
+    for style in ('office','acrylic','panorama'):
+        g.chassis(fan,style=style)
+        export('case_'+style)
+
+    for style in ('classic','sport','armor'):
+        b(p,0,0,-3,266,292,6,2)
+        b(a,-7,27,-10,76,76,8,2)
+        for x in (56,72,88,104):
+            b(c,x,35,-12,11,152,12)
+            b('Gold',x,35,-19,2,140,2)
+            for s in (-1,1):b('Paper',x,35+s*74,-21,10,6,6)
+        for i in range(3):
+            y=-96-20*i
+            b('Paper' if style=='classic' else a,-37,y,-13,149,11,14,1)
+            b(c,-37,y,-21,138,5,2)
+        for j in range(6):
+            b('Amber' if style=='classic' else c,121,-76+j*14,-12,18,11,12)
+            b('Ink',121,-76+j*14,-19,13,6,2)
+        for i in range(9):
+            for x,y in ((-72,12*i-14),(-114+15*i,117)):
+                d(a,(x,y,-15),5,18,n=12)
+                d('Ink',(x,y,-24),4,1,n=10)
+        for x,y in [(-105,52),(78,-87),(-15,93)]:
+            w,h=(43,109) if x==-105 else (56,52) if x>0 else (108,26)
+            b(a if style=='armor' else k if style=='classic' else 'Amber',x,y,-21,w,h,30,3)
+            for j in range(9):b(c if style!='classic' else a,x+w*(j-4)/10,y,-38,3,h-6,5)
+        if style=='classic':
+            b(k,-12,-29,-14,48,30,14)
+            for i in range(10):b(a,-34+i*5,-29,-26,2,30,10)
+        else:
+            b(c,-66,-56,-11,11,25,11)
+            if style=='armor':
+                b(a,-106,57,-43,46,87,9,3)
+                for i in range(3):b('RGB',-117+i*10,54,-48,3,68,2)
+                b(a,-30,-78,-16,164,10,17,1)
+        hd(g,'mb',style=='armor')
+        export('mb_'+style)
+
+    for i in range(8):
+        for side in (-1,1):b('Ink',side*3,-56+i*16,-24,3,13,17,1)
+    b(p,0,0,-18,3,138,36)
+    for i in range(40):b('Gold',0,-63+i*3.2,-2,4,2,5)
+    export('ram_bare')
+    for kind,w,h,t in [('hdd',100,76,26),('sata',90,61,9)]:
+        # Right drive cage, relative to the NVMe anchor.
+        x,y,z=259,15,-77
+        for sign in (-1,1):
+            b('Powder',x,y+sign*(h/2+3),z+44,110,5,121,1)
+            b('Alloy',x,y+sign*(h/2+3),z-17,108,3,3)
+        b('Ink',x,y,z+22,108,h,8,2)
+        b(c,x,y,z,w,h,t,3)
+        b(a if kind=='hdd' else 'Steel',x,y,z-t/2,w-5,h-5,3,1)
+        if kind=='hdd':
+            d(a,(x+18,y,z-15),26,3,21,n=32)
+            d(c,(x+22,y,z-17),7,3,n=16)
+        b('Paper',x-24,y,z-17,w*.38,h*.66,1)
+        for i in range(8):b(c,x-40+i*4,y-8,z-18,2,12,1)
+        for side in (-1,1):
+            for j in (-1,1):d(a,(x+side*(w/2-6),y+j*(h/2-6),z-t/2-2),3,3,n=10)
+        export('drive_'+kind)
+    b(p,54,0,-2,108,23,4)
+    for j in range(15):b(a,5+j*7,0,-9,4,21,11,1)
+    b(c,54,0,-15,94,12,3,1)
+    export('ssd_sink')
+    for kind,length,count,height in [('blower',212,1,29),('dual',254,2,34),('wide',287,2,44),('flagship',334,3,51)]:
+        mid=length/2-92
+        b(p,0,0,-5,134,4,10)
+        b('Steel' if count==3 else a,mid,2,-66,length,5,116,2)
+        b(c,mid,-height/2,-65,length,height,110,4)
+        for j in range(52):b(a,-87+j*(length-10)/51,-height/2,-121,2,height-10,6)
+        b('Powder',mid,-height+2,-65,length,6,116,2)
+        for j in range(count):
+            fan((-92+length*(j+.5)/count,-height-5,-65),49,'y','_GPU'+str(j),False)
+        b(c,148 if count>1 else 103,5,-112,26,12,21,2)
+        if height>40:
+            b('RGB',mid,-height+1,-126,length-12,3,3)
+            for j in range(3):d(k,(mid,-11-j*6,-126),2.6,length-23,axis='x',n=10)
+        if count==3:
+            for j in range(6):
+                for i in range(2):b('Gold',138+j*4,2+i*6,-123,2,3,3)
+            for j in range(16):b('Ink',-80+j*6,5,-63,3,1,90)
+        export('gpu_'+kind)
+    d(a,(0,0,-16),41,30,n=32)
+    for i in range(30):
+        u=i*pi/15
+        d(a,(44*cos(u),44*sin(u),-19),3,31,n=8)
+    fan((0,0,-41),44,'z','_Box',False)
+    export('air_box')
+    b(a,0,0,-6,51,51,12,2)
+    for j in range(6):
+        for side in (-1,1):d(k,(-41+j*13,side*27,-61),3,109,n=10)
+    for x in (-34,13):
+        for i in range(31):b(a,x,0,-21-i*3,32,93,1.8)
+        b('Powder',x,0,-113,36,95,4,1)
+        fan((x+22,0,-66),46,'x','_Tower'+str(x),False)
+    export('air_twin')
+    for count in (2,3):
+        d(k,(0,0,-4),31,8,n=32)
+        d('Powder',(0,0,-24),35,38,n=40)
+        d('RGB',(0,0,-44),33,3,29,n=40)
+        d('Ink',(0,0,-45),29,2,n=36)
+        g.node('Radiator')
+        b(c,64,133,-70,120*count+12,23,116,3)
+        for j in range(60):b(a,64+(j-29.5)*count*1.98,133,-128,2,19,3)
+        for j in range(count):
+            x=64+(j-(count-1)/2)*120
+            b('Powder',x,114,-70,117,15,115,3)
+            b('RGB',x,115,-129,107,3,2)
+            fan((x,101,-70),55,'y','_Rad'+str(j))
+        for hose in range(2):
+            g.node('Hose'+str(hose))
+            end=64+60*count-12
+            path=[Vector(v) for v in [(27,8-hose*15,-28),(118,-35-hose*23,-112),
+                                       (end+32,15,-97-hose*40),(end,123,-93-hose*20)]]
+            def curve(t):
+                return sum((path[i]*w for i,w in enumerate(((1-t)**3,3*t*(1-t)**2,3*t*t*(1-t),t**3))),Vector())
+            rings=[]
+            for j in range(33):
+                t=j/32
+                axis=(curve(t+.001)-curve(t-.001)).normalized()
+                u=axis.cross(Vector((0,0,1))).normalized()
+                v=axis.cross(u)
+                rings.extend(curve(t)+6*(u*cos(i*pi/6)+v*sin(i*pi/6)) for i in range(12))
+            g.solid(c,rings,[(r+i,r+(i+1)%12,r+12+(i+1)%12,r+12+i) for r in range(0,384,12) for i in range(12)])
+            d(a,(end,119,-93-hose*20),8,12,axis='y')
+        export('aio_'+str(120*count))

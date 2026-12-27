@@ -195,8 +195,15 @@ for i in range(5):
     cable([(x,176,-73),(x,183,-80),(x,180,-93),(x,168,-99),
            (x,130,-99),(x,115,-90),(x,106,-75)], A if i==1 else C)
     node("ATX")
-    cable([(65,y,36),(65,y,-10),(76,y,-22),(125,y,-22),(139,y,-8),
-           (139,y,78)], A if i==1 else C)
+    if i==0:
+        box(C,65,296,22,18,40,36,2)
+        box('Steel',65,296,4,20,38,5,1)
+        for cx,cy in ((84,269),(116,261)):
+            box('Alloy',cx,cy,-71,4,34,11,1)
+    for offset in (-2.5,2.5):
+        cable([(65+offset,y,4),(65+offset,y-5,-31),(70+offset,y-16,-57),(84,y-27,-68+offset),
+               (101,y-33,-68+offset),(116,y-35,-68+offset),(132+offset,y-35,-59),
+               (139+offset,y-35,-37),(139+offset,y-35,46)], A if i==1 else C)
     node("EPS")
     cable([(-148,389+i*3,36),(-148,389+i*3,2),(-135,404+i*3,-5),
            (-112,407+i*3,10),(-112,407+i*3,78)], A if i==1 else C)
@@ -216,3 +223,5 @@ total = sum(counts.values())+14*counts['screw']-sum(min(counts[k+'_base'],counts
     for k in ('ram','mb','gpu','psu','cooler'))+3*max(counts['ram_base'],counts['ram_pro'])
 print('MAX BUILD', total)
 assert total <= 40000
+from generate_parts import epochs
+epochs(geometry,fan)

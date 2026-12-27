@@ -6,7 +6,7 @@ import wave
 import struct
 
 rate = 22050
-out = Path(__file__).resolve().parents[2] / 'Assets/PCX/Resources/Audio'
+out = Path(__file__).resolve().parents[2] / 'Logs/legacy-sfx'
 out.mkdir(parents=True, exist_ok=True)
 rng = Random(4002)
 

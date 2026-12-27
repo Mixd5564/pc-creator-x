@@ -8,12 +8,14 @@ using A = UnityEngine.TextAnchor;
 
 public partial class PCGame : MonoBehaviour
 {
-    // Graphite workshop, daylight and violet. Each row has its own contrast pair for actions.
+    // Tech slate, daylight and violet. Each row has its own contrast pair for actions.
     static readonly int[,] colors={
-        {0xf6f7fb,0x0a0e14,0x151b24,0x242e3a,0xabb9c9,0xff8845,0x62e2bc,0x354251,0x1d120e,0xffab7c},
-        {0x162239,0xedf2f8,0xffffff,0xdbe6f5,0x52667d,0x265bdb,0x08725c,0xc0cfe2,0xffffff,0x214fc1},
+        {0xf1f5f9,0x0b1120,0x131c31,0x1b263b,0x94a3b8,0x2563eb,0x38bdf8,0x303a50,0xffffff,0x60a5fa},
+        {0x162239,0xedf2f8,0xffffff,0xdbe6f5,0x52667d,0x265bdb,0x075fa8,0xc0cfe2,0xffffff,0x214fc1},
         {0xf7f3ff,0x100c21,0x1f1835,0x332650,0xc1b8dc,0x6eeded,0xe7a1ff,0x493961,0x10142a,0x6eeded}};
-    static readonly string[] ThemeNames={"Графит","Светлая","Неон"};
+    static readonly string[] ThemeNames={"Техно-сланец","Светлая","Неон"};
+    // Saved Graphite uses index 0. Keep existing light and neon selections intact.
+    public static int ReadTheme(string key="theme")=>PlayerPrefs.GetInt(key,0) switch {1=>1,2=>2,_=>0};
     int theme;
     int white=>colors[theme,0]; int ink=>colors[theme,1]; int dark=>colors[theme,2];
     int mid=>colors[theme,3]; int muted=>colors[theme,4]; int gold=>colors[theme,5];
@@ -49,7 +51,7 @@ public partial class PCGame : MonoBehaviour
         canvas.renderMode=RenderMode.ScreenSpaceOverlay;
         if(!EventSystem.current)new GameObject("Controls",typeof(EventSystem),typeof(InputSystemUIInputModule));
         gradient=new Texture2D(128,1,TextureFormat.RGBA32,false);
-        theme=Mathf.Clamp(PlayerPrefs.GetInt("theme",0),0,2);
+        theme=ReadTheme();
         corner=Shape(64,20);disc=Shape(128,64);Tint();
     }
     void Layout(){
@@ -59,9 +61,15 @@ public partial class PCGame : MonoBehaviour
         }
         int sw=cam.pixelWidth,sh=cam.pixelHeight;
         var safe=cam.targetTexture?new Rect(0,0,sw,sh):Screen.safeArea;
+#if UNITY_EDITOR
+        if(cam.targetTexture&&insetPreview)safe=new Rect(82,27,sw-113,sh-40);
+#endif
         if(safe.width<1||safe.height<1) safe=new Rect(0,0,sw,sh);
         S=Mathf.Min(safe.width/1280,safe.height/720);
         W=sw/S;H=sh/S;
+#if UNITY_EDITOR
+        PreviewSafe=new Rect(safe.x/S,safe.y/S,safe.width/S,safe.height/S);
+#endif
         L=safe.xMin/S+38;R=safe.xMax/S-38;
         Y=(H-720)*.5f+(sh-safe.center.y*2)/S*.5f;
         canvas.scaleFactor=S;
@@ -109,16 +117,34 @@ public partial class PCGame : MonoBehaviour
     }
     Image Slice(string id,float x,float y,float width,float height,Transform parent=null)=>
         Skin(Panel(x,y,width,height,0xffffff,1,parent),id);
+    // Share the rounded edge and one-pixel highlight across all slate panels.
+    readonly System.Collections.Generic.Dictionary<int,Sprite> surfaces=new();
+    void Slate(Image image,int fill,float opacity){
+        if(!surfaces.TryGetValue(fill,out var sprite)){
+            const int size=64;
+            var tex=new Texture2D(size,size,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp};
+            Color body=C(fill),edge=fill==gold?C(0x60a5fa):Color.Lerp(body,C(0x94a3b8),.22f);
+            for(int y=0;y<size;y++)for(int x=0;x<size;x++){
+                var d=new Vector2(Mathf.Max(0,Mathf.Abs(x-31.5f)-16),Mathf.Max(0,Mathf.Abs(y-31.5f)-16));
+                float inset=16-d.magnitude;
+                var color=Color.Lerp(body,edge,Mathf.Clamp01(1.7f-Mathf.Min(inset,Mathf.Min(31.5f-Mathf.Abs(x-31.5f),31.5f-Mathf.Abs(y-31.5f)))));
+                color.a=Mathf.Clamp01(inset+.5f);
+                tex.SetPixel(x,y,color);
+            }
+            tex.Apply(false,true);
+            surfaces[fill]=sprite=Sprite.Create(tex,new Rect(0,0,size,size),Vector2.one*.5f,100,0,SpriteMeshType.FullRect,Vector4.one*18);
+        }
+        image.sprite=sprite;image.type=Image.Type.Sliced;image.color=C(0xffffff,opacity);
+    }
     void CardSkin(Image image,float opacity=1){
-        if(theme==0)Skin(image,"Card",0xffffff,opacity);
+        if(theme==0)Slate(image,dark,opacity);
         else Skin(image,"Neutral",dark,opacity);
     }
     Image Tile(float x,float y,float w,float h,int c,float opacity=1,Transform parent=null,float radius=16){
         var img=Panel(x,y,w,h,c,opacity,parent);
-        if(page!=Page.Monitor&&h>=45&&w>=48){
-            if(c==dark)CardSkin(img,opacity);
-            else if(theme==0&&(c==ink||c==gold||c==mid))
-                Skin(img,c==ink?"Panel":c==gold?"Primary":"Secondary",0xffffff,opacity);
+        if(page!=Page.Monitor&&h>=40&&w>=48&&opacity>.8f){
+            if(theme==0&&(c==dark||c==ink||c==mid||c==gold))
+                Slate(img,c==ink?dark:c,c==ink?Mathf.Min(.94f,opacity):opacity);
             else Skin(img,"Neutral",c,opacity);
             return img;
         }
@@ -143,13 +169,13 @@ public partial class PCGame : MonoBehaviour
         var btn=bg.gameObject.AddComponent<Button>();
         btn.targetGraphic=bg;
         bg.gameObject.AddComponent<ButtonFeel>();
-        if(skin!=null&&enabled)Skin(bg,skin);
+        if(skin=="Danger"&&enabled)Slate(bg,danger,1);
         var colors=btn.colors;colors.pressedColor=new Color(.83f,.83f,.86f);colors.fadeDuration=.07f;btn.colors=colors;
         btn.navigation=new Navigation{mode=Navigation.Mode.None};
         btn.interactable=enabled;
-        btn.onClick.AddListener(()=>{if(busy)return;if(fn!=Finish)fx.Play("ui_tap");fn();});
+        btn.onClick.AddListener(()=>{if(busy)return;if(fn!=Finish&&page!=Page.Options)fx.Play("ui_click");fn();});
         int fg=!enabled?muted:primary?onAccent:white;
-        if(enabled&&skin=="Success")fg=0x052a27;
+        if(enabled&&skin=="Success")fg=onAccent;
         if(enabled&&skin=="Danger")fg=0xffffff;
         if(str.Length>0)Txt(str,8,0,w-16,h,size,fg,1,A.MiddleCenter,bg.transform);
         return btn;
@@ -161,8 +187,8 @@ public partial class PCGame : MonoBehaviour
     void MainChoice(string title,string detail,Symbol glyph,float x,float y,Action fn,bool active){
         var b=Btn("",x,y,486,104,fn,active);b.name=title;
         var t=b.transform;int fg=active?onAccent:white;
-        Tile(18,19,66,66,active?onAccent:gold,active?.088f:.14f,t,15);
-        Icon(glyph,34,35,34,active?fg:gold,t);
+        Tile(18,19,66,66,active?onAccent:blue,active?.088f:.14f,t,15);
+        Icon(glyph,34,35,34,active?fg:blue,t);
         Txt(title,103,12,321,44,30,fg,1,A.MiddleLeft,t);
         Txt(detail,104,55,327,35,20,active?fg:muted,0,A.MiddleLeft,t);
         Icon(Symbol.Next,434,37,30,fg,t);
@@ -171,13 +197,13 @@ public partial class PCGame : MonoBehaviour
         Fade(W*.69f);
         float x=L+37;
         for(int i=0;i<3;i++){
-            var slash=Panel(x+5+i*12,Y+81,7,23,gold,1-.22f*i);
+            var slash=Panel(x+5+i*12,Y+81,7,23,blue,1-.22f*i);
             slash.transform.localRotation=Quaternion.Euler(0,0,-18);
         }
         Txt("СИМУЛЯТОР МАСТЕРСКОЙ",x+56,Y+72,423,40,19,muted,1);
         var title=Txt("PC CREATOR",x-6,Y+117,461,100,82,white,2);
         title.fontStyle=FontStyle.Italic;
-        var cross=Txt("X",x+451,Y+110,94,110,94,gold,2);cross.fontStyle=FontStyle.Italic;
+        var cross=Txt("X",x+451,Y+110,94,110,94,blue,2);cross.fontStyle=FontStyle.Italic;
         bool started=career.Started;
         string summary=started?Workshop.Rooms[career.room]+"   /   "+career.Calendar+"   /   "+Money(career.balance):"От первого заказа до своей компании";
         MainChoice(started?"Продолжить карьеру":"Начать карьеру",summary,Symbol.Case,x,Y+264,()=>{if(started)Play(false);else NewCareer();},true);
@@ -194,7 +220,7 @@ public partial class PCGame : MonoBehaviour
     }
     void BarSurface(float y,float height){
         Panel(0,y,W,height,ink,.98f);
-        if(theme==0)Slice("Panel",-20,y-5,W+40,height+11);
+        if(theme==0)Panel(0,y,W,height,dark,.72f);
     }
     void Top(string name){
         BarSurface(0,Y+95);
@@ -205,9 +231,9 @@ public partial class PCGame : MonoBehaviour
             if(!game.sandbox){
                 Icon(Symbol.Day,R-412,Y+33,28,muted);
                 Txt(game.Calendar,R-370,Y+11,137,69,24,white,1);
-                Tile(R-222,Y+17,222,60,blue,.12f);
-                Icon(Symbol.Wallet,R-201,Y+33,28,blue);
-                Txt(Money(game.balance),R-165,Y+11,144,70,26,blue,1,A.MiddleRight);
+                Tile(R-222,Y+17,222,60,good,.12f);
+                Icon(Symbol.Wallet,R-201,Y+33,28,good);
+                Txt(Money(game.balance),R-165,Y+11,144,70,26,game.balance<0?danger:good,1,A.MiddleRight);
             }else Txt("Песочница",R-236,Y+13,236,63,23,blue,1,A.MiddleRight);
         }
     }
@@ -215,53 +241,7 @@ public partial class PCGame : MonoBehaviour
         Panel(0,0,W,H,ink,.986f);Top(label);
     }
     Page settingsOrigin;
-    void OpenSettings(Page from){settingsOrigin=from;Go(Page.Options);}
-    void Segment(string name,float x,float y,float w,bool active,Action action){
-        Btn(name,x,y,w,59,action,active,true,21);
-    }
-    void Options(){
-        Heading("Настройки");
-        float a=L,b=R-657;
-        string[] labels={"Тема интерфейса","Режим сборки","Скорость обзора","Звуки","Качество графики","Счётчик FPS","Вибрация","Названия брендов"};
-        string[] desc={"Цвета всех меню и кнопок",Description[(int)difficulty],"Чувствительность поворота камеры","Кнопки и работа за верстаком","Тени, Bloom и масштаб рендера","Частота кадров в правом углу","Отклик при сборке, POST и выдаче","Таблица с настоящими названиями"};
-        for(int i=0;i<8;i++){
-            float y=Y+98+70*i;
-            Txt(labels[i],a,y,470,37,23,white,1);
-            Txt(desc[i],a,y+32,500,31,18,muted);
-            if(i<7)Panel(L,y+67,R-L,1,line);
-        }
-        for(int i=0;i<3;i++){
-            int id=i;
-            var button=Btn("",b+i*222,Y+99,211,65,()=>{theme=id;Tint();Save();Draw();});
-            button.name=ThemeNames[i];
-            if(theme==i)Skin(button.GetComponent<Image>(),"Neutral",gold);
-            int fg=theme==i?onAccent:white;
-            Circle(14,17,32,colors[i,1],1,button.transform);
-            Circle(22,25,16,colors[i,5],1,button.transform);
-            Txt(ThemeNames[i],56,0,116,66,21,fg,1,A.MiddleLeft,button.transform);
-            if(theme==i)Icon(Symbol.Check,172,21,23,fg,button.transform);
-        }
-        for(int i=0;i<3;i++){
-            int id=i;
-            var button=Btn(Modes[i].Replace(" (","\n("),b+i*222,Y+171,211,63,()=>SetMode((AssemblyDifficulty)id),i==(int)difficulty,true,19);
-            button.name=Modes[i];
-        }
-        string[] speed={"Низкая","Обычная","Высокая"};
-        for(int i=0;i<3;i++){int id=i;Segment(speed[i],b+222*i,Y+243,211,i==sensitivity,()=>{sensitivity=id;Save();Draw();});}
-        RadioButton(b+444,Y+313,211);
-        Segment("Включены",b,Y+313,211,sound,()=>{sound=true;SyncAudio();fx.Play("ui_tap");Save();Draw();});
-        Segment("Выключены",b+222,Y+313,211,!sound,()=>{sound=false;Save();Draw();});
-        for(int i=0;i<3;i++){
-            int id=i;
-            Segment(Presets[i],b+222*i,Y+383,211,i==graphicsLevel,()=>{SetGraphics(id);Save();Draw();});
-        }
-        Segment("Показать FPS",b,Y+453,322,showFps,()=>{showFps=true;Save();Draw();});
-        Segment("Скрыть FPS",b+334,Y+453,322,!showFps,()=>{showFps=false;Save();Draw();});
-        Segment("Вкл.",b,Y+523,322,vibration.Enabled,()=>{vibration.Enabled=true;Save();Draw();});
-        Segment("Выкл.",b+334,Y+523,322,!vibration.Enabled,()=>{vibration.Enabled=false;Save();Draw();});
-        Btn("Экспорт JSON",b,Y+593,656,59,()=>{try{notice=Names.Export();}catch(Exception){notice="Не удалось записать файл";}Draw();});
-        Txt(notice==""?"Настройки сохраняются автоматически":notice,a,Y+650,R-a,54,19,notice==""?muted:blue,1);
-    }
+    void OpenSettings(Page from){settingsOrigin=from;settingsTab=0;confirmReset=false;Go(Page.Options);}
     void Help(){
         Heading("Как играть");
         string[] titles={"Прогулка","Приём заказов","Сборка ПК","Развитие"};

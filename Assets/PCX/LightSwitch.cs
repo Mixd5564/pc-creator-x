@@ -12,6 +12,14 @@ public sealed class LightSwitch : MonoBehaviour
     float tilt,daylight=-1;
     ReflectionProbe probe;
     bool main;
+    static Texture2D sky;
+    static Texture2D Sky(){
+        if(sky)return sky;
+        sky=new Texture2D(1,128,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp};
+        for(int i=0;i<128;i++)sky.SetPixel(0,i,Color.Lerp(new Color(1,.89f,.72f),new Color(.29f,.65f,1),i/127f));
+        sky.Apply(false,true);
+        return sky;
+    }
 
     public bool On {get;private set;}
     public string Caption=>title+" · "+(On?"Выключить":"Включить");
@@ -36,7 +44,8 @@ public sealed class LightSwitch : MonoBehaviour
                 };
                 if(cover)bulbs.Add((r,i,m.GetColor("_EmissionColor"),Color.black));
                 else if(main&&m.name=="LED"&&r.transform.IsChildOf(transform.parent.Find("room_garage")))
-                    bulbs.Add((r,i,m.GetColor("_EmissionColor"),new Color(.045f,.11f,.26f)));
+                    // Keep the window below the bloom threshold even during the day.
+                    bulbs.Add((r,i,new Color(.79f,.91f,1.02f),new Color(.045f,.11f,.26f)));
                 else if(r.transform==rocker&&m.name=="RGB")
                     bulbs.Add((r,i,m.GetColor("_EmissionColor"),new Color(.6f,.075f,.012f)));
             }
@@ -49,6 +58,11 @@ public sealed class LightSwitch : MonoBehaviour
         On=on;
         foreach(var lamp in lamps)lamp.enabled=on;
         foreach(var bulb in bulbs){
+            block.Clear();
+            if(main&&bulb.renderer.sharedMaterials[bulb.slot].name=="LED"){
+                block.SetTexture("_EmissionMap",Sky());
+                block.SetVector("_BaseMap_ST",new Vector4(1,.935f,0,-.37f));
+            }
             block.SetColor("_EmissionColor",on?bulb.emission:bulb.dim);
             bulb.renderer.SetPropertyBlock(block,bulb.slot);
         }

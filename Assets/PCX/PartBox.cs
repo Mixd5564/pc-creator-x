@@ -5,10 +5,11 @@ using UnityEngine;
 public struct PartBox
 {
     public const int Limit=16;
-    public bool packed,issued,high;
+    public bool packed,issued,high,used,faulty;
     public int slot;
+    public string partId;
     public Placement position;
-    public string Label=>Workshop.Parts[slot]+(issued?" · Заказ":high?" · Улучшенная":" · Базовая");
+    public string Label=>PartCatalog.Find(partId)?.Title??Workshop.Parts[slot]+(issued?" · Заказ":high?" · Улучшенная":" · Базовая");
 }
 
 public partial class Hands
@@ -24,7 +25,7 @@ public partial class Hands
     public void ClearIssued(){
         for(int i=0;i<boxes.Length;i++)if(boxes[i].issued)boxes[i]=default;
     }
-    public bool Deliver(Workshop w,int slot,bool high,bool issued=false){
+    public bool Deliver(Workshop w,int slot,bool high,bool issued=false,string partId=null,bool used=false,bool faulty=false){
         int i=Array.FindIndex(boxes,b=>!b.packed);
         if(i<0)return false;
         // Leave the central lane clear for a chassis and fill the outer lanes first.
@@ -32,21 +33,25 @@ public partial class Hands
             for(int row=0;row<5;row++){
                 var p=new Placement(14+dx,2.52f-row*1.35f);
                 if(!Valid((Item)(i+8),p,w))continue;
-                boxes[i]=new PartBox{slot=slot,packed=true,position=p,high=high,issued=issued};
+                boxes[i]=new PartBox{used=used,faulty=faulty,partId=partId,slot=slot,packed=true,position=p,high=high,issued=issued};
                 return true;
             }
         return false;
     }
     public bool Supply(Workshop w){
-        foreach(int slot in new[]{0,1,3,4,5,6,7})
-            if(!Deliver(w,slot,false,true)){ClearIssued();return false;}
+        foreach(int slot in LoosePart.Slots){
+            var part=w.Catalog?w.Default(slot,w.Premium&&(slot==3||slot==6||slot==7)):null;
+            if(!Deliver(w,slot,part?.Pro==true,true,part?.id)){ClearIssued();return false;}
+        }
         return true;
     }
     public bool Unpack(Workshop w,Item id,bool atBench){
         if(!IsBox(id)||!atBench||!(Held==id||On(id,1,w)))return false;
         ref var b=ref boxes[(int)id-8];
         if(!b.packed)return false;
-        if(!b.issued)w.Personal.stock[b.slot*2+(b.high?1:0)]++;
+        if(b.used)return Unbox(id);
+        if(!b.issued&&!string.IsNullOrEmpty(b.partId))w.Personal.shelf.Add(b.partId);
+        else if(!b.issued)w.Personal.stock[b.slot*2+(b.high?1:0)]++;
         b=default;
         if(Held==id)Return();
         return true;

@@ -40,6 +40,10 @@ public partial class Workshop
     // A replacement is committed only once the case is closed.
     void CloseRepair(){
         if(repairIndex==Suspect&&(RepairPart!=5||paste>=.4f&&paste<=.98f))step=1;
+        else if(Catalog&&!legacyOrder){
+            repairMistake=true;
+            balance-=Real?35:Manual?20:10;
+        }
         action=AssemblyAction.Select;
         removed=false;
     }

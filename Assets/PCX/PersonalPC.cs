@@ -2,7 +2,7 @@ using System;
 using UnityEngine;
 
 [Serializable]
-public sealed class PersonalRig
+public sealed partial class PersonalRig
 {
     public int missing;
     public bool open;
@@ -15,7 +15,7 @@ public sealed class PersonalRig
         new(){brand="NVIDEA",name="8600 GT",year=2008,specLine="512 МБ",score=740,minPsu=300}
     };
     public bool Original(int slot)=>(original&(1<<slot))!=0;
-    public PartInfo Installed(int slot)=>Original(slot)?starter[slot]:PartCatalog.Get(slot,parts[slot]);
+    public PartInfo Installed(int slot)=>installed?.Length==9&&LoosePart.Supported(slot)?PartCatalog.Find(installed[slot]):Original(slot)?starter[slot]:PartCatalog.Get(slot,parts[slot]);
     public bool[] parts=new bool[9];
     public int[] stock=new int[18];
     public int sticks=2,cable;
@@ -23,7 +23,7 @@ public sealed class PersonalRig
     public int Available(int slot,bool high)=>stock[slot*2+(high?1:0)];
     public bool Buy(Workshop owner,int slot,bool high){
         if(slot<0||slot>=9||high&&!PartCatalog.HasPro(slot))return false;
-        int cost=owner.sandbox?0:PartCatalog.Get(slot,high).price;
+        int cost=owner.sandbox?0:owner.Catalog&&(slot==2||slot==8)?owner.Consumable(slot):PartCatalog.Get(slot,high).price;
         if(owner.balance<cost||!owner.Layout.Deliver(owner,slot,high))return false;
         owner.balance-=cost;
         return true;
@@ -78,7 +78,7 @@ public partial class Workshop
     public Workshop PersonalComputer(){
         var pc=Personal;
         pc.disk.personal=true;
-        return new Workshop{localPC=true,personalRig=pc,job=0,step=9,choice=pc.parts,sticks=pc.sticks,cableColor=pc.cable,
+        return new Workshop{catalogVersion=catalogVersion,caseId=Catalog?Default(9,false).id:null,localPC=true,personalRig=pc,job=0,step=9,choice=pc.parts,sticks=pc.sticks,cableColor=pc.cable,
             difficulty=difficulty,paste=.78f,os=pc.disk,day=day,startYear=startYear,done=done,shiftStart=shiftStart,energySeconds=energySeconds};
     }
 }
@@ -112,7 +112,6 @@ public partial class PCGame
         Btn(caseOpen?"Закрыть корпус":"Открыть корпус",R-276,Y+9,276,58,()=>{home.Personal.open=caseOpen=!caseOpen;Save();pending=false;Draw();},!caseOpen);
         BarSurface(y,H-y);
         Views();
-        if(!pending)RearButton(y-80);
         void Select(int d){pending=false;upgradeSlot=(upgradeSlot+d+9)%9;notice="";Draw();}
         ActionIcon("Предыдущая деталь",Symbol.Previous,L,y+18,51,()=>Select(-1));
         ActionIcon("Следующая деталь",Symbol.Next,L+227,y+18,51,()=>Select(1));

@@ -25,7 +25,7 @@ public sealed partial class Hands
     public int purchases;
     public static readonly Item[] Catalog={Item.TestDisplay,Item.TestKeyboard,Item.TestMouse,
         Item.ProDisplay,Item.ProKeyboard,Item.ProMouse};
-    public static readonly int[] Prices={65,35,25,190,125,95};
+    public static readonly int[] Prices={85,25,18,260,115,75};
     public bool Owned(Item id){
         if(IsLoose(id))return loose[Index(id)].exists;
         if(id>=Item.Copies){
@@ -179,16 +179,16 @@ public partial class PCGame
     bool validDrop;
     void TakeItem(){
         if(aimed<0||!game.Layout.Take((Item)aimed,game))return;
-        fx.Play("slot_snap");
+        fx.Play("item_pickup");
         Save();Draw();
     }
     void PutItem(){
         if(!validDrop||!game.Layout.Place(game,candidate.x,candidate.z,candidate.shelf))return;
         rig.ReleaseGrip(candidate);
-        fx.Play("slot_snap");Save();Draw();
+        fx.Play("item_place");Save();Draw();
     }
     void CarryHud(){
-        float x=W/2,y=H-Y-111;
+        float x=(L+R)/2,y=Y+609;
         var hands=game.Layout;
         bool box=hands.IsBox(hands.Held);
         carryError="";
@@ -201,16 +201,16 @@ public partial class PCGame
         if(Hands.IsLoose(hands.Held)){
             var part=hands.Part(hands.Held);
             PartActions();
-            if((!part.client||part.issued)&&!part.original&&!part.faulty)Btn(part.issued?"На полку":"На склад",L,Y+111,209,59,()=>{
+            if((!part.client||part.issued)&&!part.original&&!part.uncheckedPart&&!part.faulty)Btn(part.issued?"На полку":"На склад",R-210,y-336,210,60,()=>{
                 if(hands.Stow(game)){Save();Draw();}
             });
         }
-        unpack=Btn("Распаковать",box?R-210:x-160,box?y-265:y,202,67,OpenBox,true,true,20);
-        pick=Btn("Взять",x+56,y,177,71,TakeItem,true);
+        unpack=Btn("Распаковать",box?R-210:x-160,box?y-275:y,202,67,OpenBox,true,true,20);
+        pick=Btn("Взять",x+56,y-6,205,84,TakeItem,true);
         place=Btn("Поставить",R-210,y,210,67,PutItem,!box);
         turn=Btn("Повернуть 90°",R-210,y-78,210,67,()=>game.Layout.Rotate(),false,true,21);
-        float width=hands.Carrying?244:344;
-        var note=Tile(hands.Carrying?R-width:x-width/2,hands.Carrying?y-126:y-53,width,40,ink,.92f);
+        float width=hands.Carrying?260:505;
+        var note=Tile(hands.Carrying?R-width:x-width/2,hands.Carrying?y-129:y-57,width,40,ink,.92f);
         placementNote=Txt("",0,0,width,40,17,white,1,TextAnchor.MiddleCenter,note.transform);
     }
     void Aim(float dt){
@@ -271,12 +271,19 @@ public partial class PCGame
                 recycle.gameObject.SetActive(h.CanDiscard&&AtBin);
                 sell.gameObject.SetActive(validDrop&&candidate.Table==2&&h.OfferUsed(game)>0);
             }
-            placementNote.text=carryError!=""?carryError:!shown?"Наведите на стол или полку":validDrop?candidate.shelf>0?"Полка "+candidate.shelf:"Можно поставить":"Занято";
-            placementNote.color=C(carryError!=""?0xff8989:!shown?white:validDrop?0x63ffb7:0xff8989);
+            placementNote.text=carryError!=""?carryError:!shown?"Наведите на стол или полку":validDrop?candidate.shelf>0?"Можно поставить · "+candidate.shelf:"Можно поставить":"Занято";
+            placementNote.color=C(carryError!=""?danger:!shown?white:validDrop?good:danger);
             rig.Carry(h,candidate,shown,validDrop,Mathf.Sin(stride*2)*velocity.magnitude*.047f,dt);
             return;
         }
-        if(changed&&hit>=0)placementNote.text=hit==1&&game.resale?"ПК на продажу":h.Label((Item)hit);
+        if(hit>=0&&(changed||placementNote.text=="")){
+            placementNote.text=hit==1&&game.resale?"ПК на продажу":h.Label((Item)hit);
+            var pill=(RectTransform)placementNote.transform.parent;
+            float width=Mathf.Clamp(placementNote.preferredWidth+46,125,505);
+            pill.sizeDelta=new Vector2(width,40);
+            pill.anchoredPosition=new Vector2((L+R-width)/2,pill.anchoredPosition.y);
+            placementNote.rectTransform.sizeDelta=new Vector2(width,40);
+        }
         int desk=hit>=0?h.At((Item)hit).Table:closest;
         bool display=hit>=0&&Carryable.Port((Item)hit)==1;
         bool usable=hit<2&&desk<2&&desk>=0&&h.Computer(desk,game)>=0;
@@ -288,7 +295,7 @@ public partial class PCGame
         if(aimedSwitch&&!game.Layout.Carrying){
             aimedSwitch.Set(!aimedSwitch.On,!Application.isBatchMode);
             actionLabel.text=aimedSwitch.Caption;
-            fx.Play("switch_click");
+            fx.Play("light_switch");
             return;
         }
         if(aimed>=0&&Carryable.Port((Item)aimed)==1){

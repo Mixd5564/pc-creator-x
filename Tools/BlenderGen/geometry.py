@@ -8,7 +8,7 @@ from mathutils import Vector
 OUT = Path(__file__).resolve().parents[2] / "Assets/PCX/Resources/Models/PC"
 OUT.mkdir(parents=True, exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
-MATS = {n: bpy.data.materials.new(n) for n in "Carbon Alloy PCB Copper RGB Glass Amber Steel Oak Mat Wall Floor LED Ink Paper ScreenBlue Peg Teal Compound Warm PrintGPU PrintMB PrintPSU PrintCASE Schematic Keys Linen Throw Ash Enamel Neon Ceiling Shade Sunset Sage Skin Nail Sleeve Landscape TaskBulb Cuff IHS Gold FlashLabel".split()}
+MATS = {n: bpy.data.materials.new(n) for n in "Carbon Alloy PCB Copper RGB Glass Amber Steel Oak Mat Wall Floor LED Ink Paper ScreenBlue Peg Teal Compound Warm PrintGPU PrintMB PrintPSU PrintCASE Schematic Keys Linen Throw Ash Enamel Neon Ceiling Shade Sunset Sage Skin Nail Sleeve Landscape TaskBulb Cuff IHS Gold FlashLabel Powder Vent".split()}
 counts = {}
 nodes = {}
 
@@ -99,7 +99,7 @@ def export(name,finish=None):
             mat = data.materials[face.material_index].name
             if mat=='Linen' or name=='hands_fp' or name=='mouse' and mat=='Steel':
                 face.use_smooth=True
-            tile = {'PCB':.12,'Carbon':.13,'Alloy':.10,'Peg':.16,'Mat':.24,
+            tile = {'Vent':.16,'Powder':.21,'PCB':.12,'Carbon':.13,'Alloy':.10,'Peg':.16,'Mat':.24,
                     'Skin':.18,'Sleeve':.26,'Linen':.42,'Throw':.42,'Ash':.74,'Enamel':.45,'Oak':.8,'Floor':1.2}.get(mat,1)
             axis = max(range(3), key=lambda i: abs(face.normal[i]))
             print_face = mat.startswith('Print') and axis == 0 or mat in ('Schematic','Landscape') and axis == 1
@@ -150,8 +150,8 @@ def export(name,finish=None):
     node('Body')
 
 
-def chassis(fan, mobile=False):
-    C, A, K = 'Carbon', 'Alloy', 'Copper'
+def chassis(fan, mobile=False, style="mesh"):
+    C, A, K = 'Powder', 'Alloy', 'Copper'
     def frame(mat,x,y,z,w,h,d,bevel=0):
         box(mat,x,y,z,w,h,d,0 if mobile else bevel)
     # Chassis. Feet touch the bench, tray face at z=78, glass inner face at -105.
@@ -160,7 +160,10 @@ def chassis(fan, mobile=False):
         frame(C,0,232+s*210,0,424,16,208,3)
         frame(A,0,232+s*210,-105,414,4,2)
         if s>0:
-            frame(C,202,232,0,14,410,196,2)
+            if style!='panorama':frame(C,202,232,0,14,410,196,2)
+            if style=='mesh':
+                frame('Vent',0,450.2,0,356,.4,152)
+                frame('Vent',209.3,232,0,.4,385,166)
         else:
             frame(C,-202,268,0,14,338,196,2)
             for side in (-1,1):
@@ -177,22 +180,36 @@ def chassis(fan, mobile=False):
     for x in (() if mobile else (-182,-54,68)):
         for y in (126,260,395):
             round_part(K,(x,y,69),4,18,n=8)
-    for i in range(3):
+    if style=='office':
+        frame('Steel',218,232,0,26,410,174,3)
+        for i in range(3):frame('Ink',232,378-32*i,0,4,26,157)
+        for i in range(14):frame('Ink',232,65+i*10,0,2,4,136)
+    if style=='panorama':
+        frame('Glass',225,232,0,4,410,183)
+        frame('RGB',221,232,-88,3,399,3)
+    for i in range(0 if style=='office' else 2 if style in ('acrylic','panorama') else 3):
         y = 99+132*i
-        for j in (() if mobile else (-1,1)):
+        for j in (() if mobile or style=='panorama' else (-1,1)):
             for k in (-1,1):
                 round_part(A,(211,y+j*54,k*54),3,4,axis='x',n=8)
-        fan((216,y,0),60,'x','_Front'+str(i))
-    for i in range(0,13,3 if mobile else 1):
+        if style=='panorama':
+            fan((144,207+i*111,64),50,'z','_Side'+str(i))
+        else:
+            fan((216,y,0),60,'x','_Front'+str(i))
+    for i in range(0,13 if style=="mesh" else 0,3 if mobile else 1):
         frame(C,224,232,-84+14*i,1,412,1)
-    for i in range(0,19,3 if mobile else 1):
+    for i in range(0,19 if style=="mesh" else 0,3 if mobile else 1):
         frame(C,225,43+i*21,0,1,1,172)
     for s in (-1,1):
         frame(C,218,232,s*91,20,416,10,2)
     # Exhaust on rear wall
     fan((-188,343,-17),50,'x','_Rear',False)
     node('GlassPanel')
-    frame('Glass',0,232,-107,394,393,4,1)
+    frame('Steel' if style=='office' else 'Glass',0,232,-107,394,393,4,1)
+    if style=='acrylic':
+        for s in (-1,1):
+            frame('Powder',155*s,232,-110,82,393,5)
+            frame('Steel',0,232+163*s,-110,232,67,5)
     for side in (-1,1):
         frame('Ink',side*201,232,-107,9,421,5,1)
         frame('Ink',0,232+side*203,-107,394,13,5,1)

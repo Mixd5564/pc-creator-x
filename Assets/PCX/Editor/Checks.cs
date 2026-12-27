@@ -89,6 +89,104 @@ public static class Checks
         Check(legacy.os.installed&&legacy.os.RequiredCount==2&&!legacy.CanDeliver,"legacy software");
         Debug.Log("PASS POST errors, BIOS, USB, reboot, XMP, thermal shutdown, gaming and legacy disk");
     }
+    static void LaborRules(){
+        foreach(var mode in new[]{AssemblyDifficulty.Arcade,AssemblyDifficulty.Standard,AssemblyDifficulty.Realistic}){
+            foreach(int day in new[]{1,2})foreach(int staff in new[]{0,3}){
+                int previous=0;
+                foreach(int year in PartCatalog.Years){
+                    var w=new Workshop{startYear=year,day=day,difficulty=mode,workers=staff,room=staff}.EnableCatalog();
+                    int build=w.Labor(0),upgrade=w.Labor(4);
+                    int service=Math.Max(Math.Max(w.Labor(1),w.Labor(2)),Math.Max(w.Labor(3),w.Labor(6)));
+                    string label=$"{year} {mode} day {day} staff {staff}";
+                    Check(build>previous&&build>upgrade&&upgrade>service,"upgrade pay "+label);
+                    previous=build;
+                    if(year==2008&&day==1&&staff==0){
+                        Check(build==new[]{132,115,98}[(int)mode],"assembly multiplier "+label);
+                        if(mode==AssemblyDifficulty.Standard)Check(w.Labor(5)==77&&upgrade==79&&w.Labor(1)==42&&
+                            w.Labor(2)==45&&w.Labor(6)==38&&w.Budget(0)==408,"standard starter quote");
+                    }
+                    foreach(Breakdown fault in Enum.GetValues(typeof(Breakdown))){
+                        w.done=(int)fault;
+                        int repair=w.Labor(5);
+                        Check(build>repair&&repair>service,"repair pay "+label+" "+fault);
+                    }
+                }
+            }
+        }
+        Debug.Log("PASS labor hierarchy: 6 eras x 3 modes, regular and premium, 4 faults, solo and staffed");
+    }
+    static void EconomyRules(){
+        LaborRules();
+        string themeKey="PCX.theme."+Guid.NewGuid();
+        try{
+            Check(PCGame.ReadTheme(themeKey)==0,"default slate");
+            for(int i=0;i<3;i++){PlayerPrefs.SetInt(themeKey,i);Check(PCGame.ReadTheme(themeKey)==i,"theme migration "+i);}
+        }finally{PlayerPrefs.DeleteKey(themeKey);}
+        var rows=PartCatalog.All;
+        int previousLow=0,previousHigh=0;
+        int[] previous=new int[10],peak=new int[10];
+        foreach(int year in PartCatalog.Years){
+            var w=new Workshop{startYear=year}.EnableCatalog();
+            int low=12+w.Consumable(8),high=low;
+            foreach(int s in new[]{0,1,3,4,5,6,7,9}){
+                var parts=Array.FindAll(rows,p=>p.year==year&&p.Index==s);
+                Array.Sort(parts,(a,b)=>a.price.CompareTo(b.price));
+                Check(parts[0].price>previous[s]&&parts[^1].price>peak[s],year+" price ladder "+s);
+                for(int i=0;i<parts.Length;i++)Check(parts[i].Pro==(i>0)&&(i==0||parts[i].price>parts[i-1].price),parts[i].id+" tier");
+                low+=previous[s]=parts[0].price;high+=peak[s]=parts[^1].price;
+            }
+            Check(low>previousLow&&high>previousHigh&&w.PartsEstimate(0)==low,year+" full build "+low+" / "+high);
+            previousLow=low;previousHigh=high;
+            Debug.Log($"PASS prices {year} {low}–{high}, budget {w.Budget(0)}");
+        }
+        foreach(AssemblyDifficulty mode in Enum.GetValues(typeof(AssemblyDifficulty))){
+            var w=new CareerProgress("PCX.start.test").Start(2008,mode);
+            int i=(int)mode,start=w.balance;
+            Check(start==new[]{750,550,400}[i]&&w.RentToday==new[]{30,35,42}[i],"starting funds "+mode);
+            Check(w.Interest==new[]{18,22,28}[i]&&w.Budget(0)==408&&w.Budget(4)==90&&w.Budget(1)==0,"budget "+mode);
+            foreach(var p in rows){
+                int bid=w.UsedPrice(p.price),ask=w.MarketPrice(p);
+                Check(bid*10<p.price*7&&bid<=ask&&ask*100>=p.price*65&&ask*100<=p.price*80,"market "+p.id);
+            }
+            w.balance=8400;Check(w.Budget(0)==408,"budget independent of cash");w.balance=start;
+            StartAtBench(w,0);
+            for(int guard=0;!w.Ready;guard++){
+                Check(guard<100,"first build stalled");
+                if(w.action==AssemblyAction.Select)Check(w.Fit(),"first build "+w.Part);
+                else if(w.action==AssemblyAction.Paste)Check(w.FinishPaste(.78f),"paste");
+                else{
+                    int index=w.Wiring?w.wire*2+(w.portSelected?1:0):0;
+                    if(w.Screwing)while((w.screwMask&(1<<index))!=0)index++;
+                    Check(w.Interact(index),"first gesture "+w.action);
+                }
+            }
+            Check(w.Expenses==385&&w.balance>=0&&w.Bonus>0,"starter invoice");
+            WorkInOS(w);
+            int profit=w.Complete();
+            Check(profit==new[]{139,121,103}[i]&&w.balance==start+profit,"first margin "+profit);
+            for(int n=0;n<2;n++){StartAtBench(w,2);WorkInOS(w);w.Complete();}
+            Check(w.day==2&&w.balance>start&&w.balance<start+260,"first shift");
+            int cash=w.balance;w.Rest();Check(w.balance==cash-w.RentToday,"daily rent");
+            w.balance=-25;Check(w.Credit()&&w.Repay(250)&&w.debt==750&&!w.Credit(),"partial payment");
+            StartAtBench(w,3);WorkInOS(w);w.Complete();Check(w.Credit()&&w.debt==0,"loan recovery");
+            var risk=new Workshop{balance=1000,difficulty=mode}.EnableCatalog();
+            Check(risk.BuyUsed(PartCatalog.Find("8800gt"))&&risk.Layout.boxes[0].used,"market purchase");
+            var h=risk.Layout;
+            h.boxes[0].faulty=true;
+            Check(h.Unbox((Item)8)&&h.OfferUsed(risk)==0&&!h.Stow(risk)&&!h.Discard(),"inspection required");
+            h.loose[0].uncheckedPart=false;
+            Check(!h.SellHeld(risk)&&h.Discard(),"burnt part");
+        }
+        var upgrade=new Workshop{balance=550}.EnableCatalog();
+        StartAtBench(upgrade,4);
+        Check(upgrade.Fit(true)&&upgrade.spent==179&&upgrade.Budget(4)==90,"upgrade overspend");
+        WorkInOS(upgrade);
+        Check(upgrade.Complete()==91+90-179&&upgrade.balance==552,"overrun paid by workshop");
+        var poor=new Workshop{balance=-250,debt=1000,difficulty=AssemblyDifficulty.Realistic}.EnableCatalog();
+        StartAtBench(poor,2);WorkInOS(poor);
+        Check(poor.Complete()>0&&poor.balance>-250,"service without capital");
+        Debug.Log("PASS economy, three starter shifts, resale limits, credit and used defects");
+    }
     static void AssemblyRules(){
         void Gesture(Workshop w){
             int index=0;
@@ -143,27 +241,112 @@ public static class Checks
         try{
             var progress=new CareerProgress(key);
             var w=progress.Start(2008,AssemblyDifficulty.Standard);
-            Check(!progress.Unlocked(2009)&&progress.MaxUnlockedYear==2008,"initial lock");
-            bool blocked=false;
-            try{progress.Start(2009,AssemblyDifficulty.Standard);}catch(ArgumentOutOfRangeException){blocked=true;}
-            Check(blocked,"locked start");
-            for(int i=1;i<=36;i++){
-                StartAtBench(w,2);
-                WorkInOS(w);
-                w.Complete();progress.Record(w);
-                Check(w.CurrentYear==(i<36?2008:2009),"month "+i);
-                if(i==35)Check(w.Calendar=="Дек 2008","December");
+            Check(!progress.Unlocked(2012)&&!w.AdvanceEra(),"initial lock");
+            w.day=85;Check(w.CurrentYear==2008,"no automatic transition");
+            w.day=1;
+            foreach(int year in PartCatalog.Years){
+                Check(w.CurrentYear==year,"manual year "+year);
+                Check(Array.FindAll(PartCatalog.All,w.Unlocks).Length==20*(w.EraIndex+1),"shop progression");
+                var order=new Workshop{startYear=year}.EnableCatalog();
+                order.StartJob(4);
+                Check(order.job==4&&order.Selected(0).year==year&&order.Selected(6).year==year&&order.Selected(7).year==year,"order hardware "+year);
+                foreach(int day in new[]{1,2}){
+                    var kit=new Workshop{startYear=year,day=day,balance=5000}.EnableCatalog();
+                    kit.StartJob(0);
+                    var parcels=(PartBox[])kit.Layout.boxes.Clone();
+                    Check(kit.Layout.UnpackAll(kit),"parts delivery "+year);
+                    for(int i=0;i<9;i++){
+                        kit.pick=PartCatalog.Find(Array.Find(parcels,b=>b.packed&&b.slot==i).partId);
+                        Check(kit.Fit(kit.pick?.Pro==true),$"issued kit {year} day {day} slot {i}");
+                    }
+                    Check(kit.PostFault()==""&&kit.os.Points(kit)>=kit.targetScore&&kit.os.CpuTemp(kit,1)<95,
+                        $"stock POST and benchmark {year} day {day}");
+                }
+                if(year==2026)break;
+                int fee=w.Fee(0);
+                for(int i=0;i<6;i++){
+                    Check(!w.AdvanceEra(),"early advance");
+                    StartAtBench(w,2);WorkInOS(w);w.Complete();
+                }
+                if(year==2008){
+                    Check(!w.AdvanceEra()&&!w.Invest(),"workshop requires savings");
+                    for(int i=0;i<60&&w.balance<Workshop.Investment[0];i++){StartAtBench(w,2);WorkInOS(w);w.Complete();}
+                    Check(w.Invest(),"workshop milestone");
+                }
+                Check(w.AdvanceEra()&&w.Fee(0)>fee,"advance "+year);
+                progress.Record(w);
             }
             progress.Save();
-            progress=new CareerProgress(key);
-            Check(w.Calendar=="Янв 2009"&&progress.Start(2009,AssemblyDifficulty.Arcade).day==1,"saved unlock");
-            progress.Record(progress.Start(2008,AssemblyDifficulty.Arcade));
-            Check(progress.MaxUnlockedYear==2009,"persistent progress");
-            w.day=85;progress.Record(w);
-            for(int year=2008;year<=2015;year++)Check(progress.Start(year,AssemblyDifficulty.Realistic).CurrentYear==year,"unlocked start");
-            Check(!progress.Unlocked(2016)&&!progress.Unlocked(2007),"range");
+            Check(!w.AdvanceEra()&&new CareerProgress(key).Unlocked(2026),"final year");
         }finally{PlayerPrefs.DeleteKey(key);}
-        Debug.Log("PASS calendar, unlock persistence and year range");
+        Debug.Log("PASS six manual eras, prices, unlocks and milestones");
+    }
+    static void HardwareRules(){
+        var rows=PartCatalog.All;
+        Check(rows.Length==120&&Resources.Load<Texture2D>("Data/plates")?.width==1024,"120 model plates");
+        int[] counts={18,20,0,16,14,10,22,12,0,8};
+        for(int i=0;i<counts.Length;i++)Check(Array.FindAll(rows,p=>p.Index==i).Length==counts[i],"category "+i);
+        var ids=new System.Collections.Generic.HashSet<string>();
+        foreach(var p in rows){
+            Check(ids.Add(p.id)&&p.Title.Length>5&&p.specLine.Length>4&&p.Icon&&p.Icon.width==128&&
+                Resources.Load<GameObject>("Models/PC/"+p.modelKey),p.id);
+            Check(p.Index switch {
+                0=>p.ddr>=2&&p.socket.Length>2&&p.pcie>0,
+                1=>p.socket.Length>2&&p.cores>0&&p.tdp>0&&p.mhz>0&&p.score>0,
+                3=>p.ddr>=2&&p.gb>0&&p.mhz>0&&p.score>0,
+                4=>p.gb>0&&(!p.m2||p.pcie>=3),
+                5=>p.capacity>0,6=>p.vram>0&&p.score>0&&p.tdp>0&&p.mhz>0,
+                7=>p.wattage>=400,_=>p.Index==9
+            },p.id+" specs");
+        }
+        var stock=new Workshop{sandbox=true}.EnableCatalog();
+        Check(Array.TrueForAll(stock.ShopRows(1,0,true),p=>p.socket=="LGA775")&&stock.ShopRows(1,0,true).Length==2&&
+            stock.ShopRows(3,0,true).Length==3&&Array.TrueForAll(stock.ShopRows(3,0,true),p=>p.ddr==2)&&
+            stock.ShopRows(4,0,true).Length==8&&Array.TrueForAll(stock.ShopRows(4,0,true),p=>!p.m2),"shop compatibility");
+        int totalRows=0;
+        var icons=new System.Collections.Generic.HashSet<Hash128>();
+        foreach(int slot in new[]{0,1,3,4,5,6,7,9}){
+            foreach(var item in stock.ShopRows(slot,0,false)){
+                Check(icons.Add(item.Icon.imageContentsHash),"duplicate icon "+item.id);
+                totalRows++;
+            }
+        }
+        Check(totalRows==120,"all shop categories");
+        var w=new Workshop{sandbox=true}.EnableCatalog();
+        w.StartJob(0);
+        Check(w.Incompatible(PartCatalog.Find("980_1tb"))!="","no NVMe on 2008 board");
+        w.SetSandboxYear(2016);
+        Check(w.Incompatible(PartCatalog.Find("ddr5_32"))!="","DDR mismatch");
+        w.SetSandboxYear(2023);
+        Check(w.Incompatible(PartCatalog.Find("9800x3d"))!="","AM5 vs LGA1700");
+        w.SetSandboxYear(2026);
+        for(int i=0;i<9;i++){
+            w.pick=i==0?PartCatalog.Find("x870e20262"):LoosePart.Supported(i)?w.Default(i,true):null;
+            Check(w.Fit(w.pick?.Pro==true),"flagship slot "+i);
+        }
+        Check(w.Selected(5).modelKey=="aio_360"&&w.PostFault()=="","AIO POST");
+        int watts=65+w.Selected(1).tdp+w.Selected(3).tdp+w.Selected(4).tdp+w.Selected(5).tdp+w.Selected(6).tdp;
+        Check(w.Consumption()==watts&&w.SupplyWatts==1200,"installed wattage");
+        w.missing=1<<6;
+        Check(w.Consumption()==watts-w.Selected(6).tdp,"removed GPU");
+        w.missing=0;
+        w.installed[7]="psu2008_0";Check(w.PostFault()=="PSU OVERLOAD","PSU overload");
+        w.installed[7]="psu2026_1";w.installed[5]="cool2008_0";
+        Check(w.os.CpuTemp(w,1)>95,"weak cooling");
+        Boot(w);
+        Check(w.os.Open(OSPage.Bench)&&w.os.Start(OSOperation.Benchmark)&&w.os.Advance(w,3)&&
+            w.os.Crashed&&w.os.overheated,"undersized cooler in Bench3D");
+        var owner=new Workshop().EnableCatalog();
+        var h=owner.Layout;
+        var ram=PartCatalog.Find("ram2008_1");
+        Check(!owner.Buy(PartCatalog.Find("rtx5090"))&&owner.Buy(ram)&&owner.balance==1300-ram.price,"era purchase");
+        Check(h.Take((Item)8,owner)&&h.Unpack(owner,(Item)8,true)&&owner.Personal.Count(ram)==1,"catalog delivery");
+        Check(h.Take(Item.PersonalPC,owner)&&h.Place(owner,3.55f,0),"personal bench");
+        owner.Personal.open=true;
+        Check(owner.Personal.Replace(owner,ram)&&owner.Personal.Installed(3)==ram&&owner.Personal.Count(ram)==0&&
+            owner.Personal.Count(owner.Personal.Starter(3))==1,"catalog RAM swap");
+        Check(Resources.Load<Material>("Models/Workshop/Neon").GetColor("_EmissionColor").maxColorComponent<=2,"neon ceiling");
+        Debug.Log("PASS 120 unique parts, compatibility and liquid cooling");
     }
     static void Catalog(){
         var ids=new System.Collections.Generic.HashSet<string>();
@@ -216,40 +399,60 @@ public static class Checks
         Debug.Log("PASS dust, glass, 95% threshold, save and delivery in all modes");
     }
     static void SoundRules(){
-        Check(SoundFX.Names.Length==19&&Array.IndexOf(SoundFX.Names,"switch_click")>=0&&Array.IndexOf(SoundFX.Names,"box_open")>=0&&
-            Array.IndexOf(SoundFX.Names,"cable_plug")>=0,"effect list");
+        Check(SoundFX.Names.Length==26,"effect list");
         foreach(string name in SoundFX.Names){
             var clip=Resources.Load<AudioClip>("Audio/"+name);
-            Check(clip&&clip.frequency==22050&&clip.channels==1&&clip.samples>1000,name);
-            if(name=="box_open"||name=="cable_plug")
-                Check(Mathf.Abs(clip.length-(name=="box_open"?.25f:.12f))<.01f,name+" duration");
+            Check(clip&&clip.length>.02f&&clip.loadState!=AudioDataLoadState.Failed,name);
+            var importer=(AudioImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(clip));
+            var settings=importer.GetOverrideSampleSettings("Android");
+            bool stream=SoundFX.Stream(name);
+            Check((name.StartsWith("radio_")||clip.channels==1)&&settings.compressionFormat==AudioCompressionFormat.Vorbis&&
+                settings.loadType==(stream?AudioClipLoadType.Streaming:AudioClipLoadType.DecompressOnLoad)&&
+                Mathf.Abs(settings.quality-(stream?.56f:.7f))<.02f&&settings.preloadAudioData!=stream,name+" Android import");
         }
         var host=new GameObject("Audio test");
+        string prefix="PCX.test."+Guid.NewGuid()+".";
         try{
-            var fx=new SoundFX(host);
+            var mix=new AudioLevels();mix.Load(prefix);
+            Check(mix[0]==85&&mix[1]==90&&mix[2]==55&&mix[3]==45&&!mix.muted,"mix defaults");
+            Check(AudioLevels.Gain(0)==0&&Mathf.Abs(AudioLevels.Gain(50)-.31623f)<.001f&&AudioLevels.Gain(100)==1,"gain curve");
+            PlayerPrefs.SetInt(prefix+"sound",0);mix.Load(prefix);
+            Check(mix.muted&&mix.Output(1)==0,"legacy mute");
+            for(int i=0;i<4;i++)mix[i]=63+i;
+            mix.muted=false;mix.station=2;mix.radio=false;mix.Store(prefix);
+            mix=new AudioLevels();mix.Load(prefix);
+            Check(!mix.muted&&!mix.radio&&mix.station==2,"radio preferences");
+            for(int i=0;i<4;i++)Check(mix[i]==63+i,"level "+i);
+            for(int i=1;i<4;i++)Check(Mathf.Approximately(mix.Output(i),AudioLevels.Gain(63)*AudioLevels.Gain(63+i)),"channel "+i);
+            var fx=new SoundFX(host);fx.Apply(mix);
+            var sources=host.GetComponentsInChildren<AudioSource>();
+            AudioSource Find(string key)=>Array.Find(sources,s=>s.clip&&s.clip.name==key);
+            var fan=Find("pc_fan_loop");var radio=Find("radio_synthwave");var room=Find("garage_ambient");
+            Check(radio&&radio.loop&&radio.clip.length>30&&radio.volume==mix.Output(2),"radio loop");
+            Check(Find("air_spray").volume==mix.Output(1)&&room.volume>0,"ambient and effects");
+            mix[1]=0;fx.Apply(mix);
+            Check(Find("courier_bell").volume==0&&room.volume>0&&radio.volume>0,"independent effects");
             var w=new Workshop();StartAtBench(w,2);Boot(w);
-            var fan=Array.Find(host.GetComponents<AudioSource>(),s=>s.clip&&s.clip.name=="fan_hum");
-            var radio=Array.Find(host.GetComponents<AudioSource>(),s=>s.clip&&s.clip.name=="garage_radio");
-            Check(radio.loop&&radio.clip.length>=12&&radio.clip.length<=16,"radio loop");
             float pitch=fan.pitch,volume=fan.volume;
             w.os.Open(OSPage.Bench);w.os.Start(OSOperation.Benchmark);w.os.Advance(w,2.7f);
             fx.UpdateFan(w,.1f);
             Check(fan.pitch>pitch&&fan.volume>volume&&fan.pitch<1.5f,"fan ramp");
             pitch=fan.pitch;w.os.Advance(w,1);fx.UpdateFan(w,.1f);
             Check(fan.pitch<pitch,"fan cooling");
-            foreach(bool muted in new[]{true,false}){
-                fx.Mute(muted);
-                if(muted){fx.Play("box_open");fx.Play("cable_plug");fx.Loops(true,true,true);}
-                foreach(var source in host.GetComponents<AudioSource>())
-                    Check(source.mute==muted&&!source.isPlaying,"mute and stop loops");
-            }
-        }finally{UnityEngine.Object.DestroyImmediate(host);}
-        Debug.Log("PASS 13 mono WAV clips and mute");
+            mix[1]=90;mix[0]=0;fx.Apply(mix);
+            foreach(var source in sources)Check(source.volume==0,"master zero");
+            mix[0]=85;mix.muted=true;fx.Apply(mix);fx.UpdateFan(w,.1f);fx.Loops(true,true,true,true);
+            foreach(var source in sources)Check(source.mute&&source.volume==0&&!source.isPlaying,"mute and stop loops");
+        }finally{
+            foreach(string key in new[]{"mix.0","mix.1","mix.2","mix.3","radio","sound","station"})PlayerPrefs.DeleteKey(prefix+key);
+            UnityEngine.Object.DestroyImmediate(host);
+        }
+        Debug.Log("PASS 26 audio clips, Android imports, channel levels, preferences and mute");
     }
     static void WinOSRules(){
         foreach(var (year,version) in new[]{(2008,7),(2011,7),(2012,8),(2013,8),(2014,8),(2015,10),(2018,10),(2020,10),(2021,11),(2024,11),(2026,11)}){
-            var w=new Workshop{day=(year-2008)*Workshop.DaysPerYear+1};
-            Check(PCGame.WinVersion(w.CurrentYear)==version,"WinOS era "+year);
+            var w=new Workshop{startYear=year};
+            Check(PCGame.WinVersion(year)==version&&w.CurrentYear==PartCatalog.Era(year),"WinOS era "+year);
             string key="Textures/OS/win"+version;
             var map=Resources.Load<Texture2D>(key);
             Check(map&&map.width==512&&map.height==288,key);
@@ -537,7 +740,7 @@ public static class Checks
             else Check(w.os.Points(w)==Mathf.RoundToInt(single*1.12f),"Dual Channel bonus");
             w.Undo();Check(w.balance==cash,"kit refund");w.CycleRam();
         }
-        long bytes=0;
+        long bytes=0,hdBytes=0;
         int maps=0;long packaging=0,interior=0,character=0;
         foreach(string guid in AssetDatabase.FindAssets("t:Texture2D",new[]{"Assets/PCX/Resources/Textures"})){
             string path=AssetDatabase.GUIDToAssetPath(guid);
@@ -546,30 +749,71 @@ public static class Checks
             t.GetSourceTextureWidthAndHeight(out int width,out int height);
             var android=t.GetPlatformTextureSettings("Android");
             bool rgb=android.format==TextureImporterFormat.ETC2_RGB4;
-            Check(width==512&&height==(path.Contains("/TV/")?256:512)&&t.mipmapEnabled&&!t.isReadable&&android.overridden&&android.maxTextureSize==512&&
+            Check((width==512||width==1024)&&height==(path.Contains("/TV/")?256:width)&&t.mipmapEnabled&&!t.isReadable&&android.overridden&&android.maxTextureSize==width&&
                 (rgb||android.format==TextureImporterFormat.ETC2_RGBA8),path);
             long cost=0;
-            for(int size=512;size>0;size/=2)cost+=Math.Max(4,size)*Math.Max(4,size*height/width)/(rgb?2:1);
-            if(path.Contains("/delivery"))packaging+=cost;
+            for(int size=width;size>0;size/=2)cost+=Math.Max(4,size)*Math.Max(4,size*height/width)/(rgb?2:1);
+            if(width==1024)hdBytes+=cost;
+            else if(path.Contains("/delivery"))packaging+=cost;
             else if(path.Contains("/skin")||path.EndsWith("/landscape.png"))character+=cost;
             else if(path.Contains("/linen")||path.Contains("/enamel")||path.Contains("/ash")||
                 path.Contains("/keycaps")||path.EndsWith("/sunset.png"))interior+=cost;
             else bytes+=cost;
             maps++;
         }
-        foreach(string id in new[]{"PCB","Alloy","Carbon"}){
-            var surface=Resources.Load<Material>("Models/PC/"+id);
-            Check(surface&&surface.IsKeywordEnabled("_NORMALMAP")&&surface.GetTexture("_BumpMap")&&
-                (id!="PCB"||surface.GetTexture("_BaseMap")),id);
+        void Pbr(string folder,string names){
+            foreach(string id in names.Split(' ')){
+                var m=Resources.Load<Material>("Models/"+folder+"/"+id);
+                Check(m&&m.IsKeywordEnabled("_NORMALMAP")&&m.IsKeywordEnabled("_METALLICSPECGLOSSMAP")&&
+                    m.IsKeywordEnabled("_OCCLUSIONMAP")&&!m.IsKeywordEnabled("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A"),id+" Lit");
+                foreach(string slot in new[]{"_BaseMap","_BumpMap","_MetallicGlossMap","_OcclusionMap"}){
+                    var map=m.GetTexture(slot);
+                    Check(map&&map.width==1024&&map.height==1024,id+slot);
+                    var t=(TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(map));
+                    Check(t.anisoLevel>=4&&t.sRGBTexture==(slot=="_BaseMap")&&
+                        (t.textureType==TextureImporterType.NormalMap)==(slot=="_BumpMap"),id+slot+" import");
+                    if(slot=="_BumpMap")Check(t.GetPlatformTextureSettings("Android").compressionQuality==100,id+" normal quality");
+                    if(slot=="_MetallicGlossMap")Check(map.name.EndsWith("_Metallic")&&t.DoesSourceTextureHaveAlpha(),id+" smoothness");
+                    if(slot=="_OcclusionMap")Check(map.name.EndsWith("_AO"),id+" AO");
+                }
+            }
         }
-        Check(maps==52&&character>0&&character<1024*1024&&bytes<8*1024*1024&&interior>0&&interior<3*1024*1024&&packaging>0&&packaging<1600*1024,"ETC2 budget");
-        foreach(string id in new[]{"Oak","Mat","Floor","Wall","Peg","Keys","Skin","Linen","Ash","Enamel","PSULabel"}){
-            var mat=Resources.Load<Material>("Models/Workshop/"+id);
-            Check(mat&&mat.GetTexture("_BaseMap")&&(id=="PSULabel"||
-                mat.GetTexture("_BumpMap")&&mat.IsKeywordEnabled("_NORMALMAP")&&
-                mat.IsKeywordEnabled("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A")),id);
-        }
-        Debug.Log($"PASS {maps} ETC2 maps including mipmaps {bytes+packaging+interior+character} bytes, interior {interior}, packaging {packaging} bytes");
+        Pbr("PC","PCB Alloy Carbon Powder Vent Copper Gold IHS FlashLabel");
+        Pbr("Workshop","Oak Mat Floor Wall Peg Keys Linen Throw Ash Enamel PSULabel Steel Ink");
+        var skin=Resources.Load<Material>("Models/Workshop/Skin");
+        Check(skin&&skin.GetTexture("_BaseMap")&&skin.GetTexture("_BumpMap")&&skin.IsKeywordEnabled("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A"),"skin");
+        Check(character>0&&character<1024*1024&&bytes<8*1024*1024&&interior>0&&interior<3*1024*1024&&packaging>0&&packaging<1600*1024,"ETC2 budget");
+        Debug.Log($"PASS {maps} ETC2 maps including mipmaps {bytes+packaging+interior+character+hdBytes} bytes, HD {hdBytes} bytes");
+    }
+    static void LegacySaves(){
+        string key="PCX.legacy."+Guid.NewGuid();
+        try{
+            foreach(bool v6 in new[]{false,true}){
+                string json=@"{""balance"":2891,""day"":12,""done"":5,""job"":0,""step"":4,""paste"":0.83,""spent"":415,""choice"":[true,true,false,true,false,false,false,false,false],""os"":{""initialized"":true,""wallpaper"":2}"+
+                    (v6?@", ""energySeconds"":127,""shiftStart"":2,""orderDay"":11":"")+"}";
+                PlayerPrefs.SetString(key,json);
+                var w=PCGame.Load(key);
+                Check(w.Catalog&&w.Selected(0).id=="b760"&&w.Selected(3).id=="ddr5_32"&&w.balance==2891&&w.day==12&&w.job==0&&w.step==4&&w.paste==.83f&&w.choice[0]&&w.choice[3]&&
+                    w.os.wallpaper==2&&w.Hour==(v6?9:15)&&w.energySeconds==(v6?127:0)&&PlayerPrefs.GetString(key)==json,v6?"v0.6.0":"v0.5.0");
+                w.Undo();
+                Check(w.balance==2956&&w.spent==350&&w.Fit(true)&&w.balance==2891&&w.spent==415,"legacy invoice and refund");
+                var old=new Workshop{balance=3431,day=25,startYear=2019,job=-1};
+                old.Personal.stock[13]=3;
+                old.Personal.stock[7]=2;
+                old.Personal.original=0;old.Personal.parts[1]=true;old.Personal.parts[0]=true;
+                old.Layout.boxes[2]=new PartBox{slot=4,packed=true,high=true,position=new Placement(14,2)};
+                if(v6)old.Layout.loose[1]=new LoosePart{exists=true,slot=1,high=true,position=new Placement(-2,1)};
+                PlayerPrefs.SetString(key,JsonUtility.ToJson(old));
+                for(int pass=0;pass<2;pass++){
+                    var loaded=PCGame.Load(key);
+                    Check(loaded.CurrentYear==2020&&loaded.balance==3431&&loaded.Personal.Count(PartCatalog.Find("rtx4080"))==3&&
+                        loaded.Personal.Count(PartCatalog.Find("ddr5_32"))==2&&loaded.Personal.Installed(1).id=="13600k"&&
+                        loaded.Layout.boxes[2].partId=="990_2tb"&&(!v6||loaded.Layout.loose[1].partId=="13600k"),"legacy stock "+pass);
+                    PlayerPrefs.SetString(key,JsonUtility.ToJson(loaded));
+                }
+            }
+        }finally{PlayerPrefs.DeleteKey(key);}
+        Debug.Log("PASS v0.5.0 / v0.6.0 legacy orders, installed parts, shelf, parcels, loose items and balance");
     }
     static void DiagnosticRules(){
         foreach(AssemblyDifficulty mode in Enum.GetValues(typeof(AssemblyDifficulty))){
@@ -785,7 +1029,7 @@ public static class Checks
         Check(h.SellHeld(w)&&!h.SellHeld(w)&&w.balance==cash+PartCatalog.Get(6,true).price*65/100,"used sale");
         StartAtBench(w,2);w.openClient=true;
         Check(h.Extract(w,1,6)&&!h.SellHeld(w)&&!h.Discard()&&h.Install(w,1),"protect good client GPU");
-        Debug.Log("PASS kitchen, energy timers, 4 real-time lamps, clock, discard, resale and client protection");
+        Debug.Log("PASS kitchen, energy timers, 5 real-time lamps, clock, discard, resale and client protection");
     }
     static void GarageRules(){
         Vector3 Pos(float x,float z)=>new Vector3(x,7.3f,z);
@@ -808,7 +1052,7 @@ public static class Checks
         try{
             var switches=room.GetComponentsInChildren<LightSwitch>();
             var lamps=room.GetComponentsInChildren<Light>();
-            Check(switches.Length==3&&lamps.Length==4,"garage light count");
+            Check(switches.Length==3&&lamps.Length==5,"garage light count");
             foreach(var lamp in lamps)Check((lamp.type==LightType.Point||lamp.type==LightType.Spot)&&
                 lamp.lightmapBakeType==LightmapBakeType.Realtime,"realtime lamp");
             var main=switches[0];
@@ -824,6 +1068,7 @@ public static class Checks
             KitchenRules(room.GetComponentInChildren<LivingProps>().kitchen,room.transform);
             void State(int off){
                 foreach(var lamp in lamps){
+                    if(lamp.name=="Moonlight"){Check(lamp.enabled,"moonlight");continue;}
                     int group=lamp.name=="Overhead"?0:lamp.name=="Task"?1:2;
                     Check(lamp.enabled==(group!=off)&&lamp.shadows==LightShadows.None,lamp.name);
                 }
@@ -909,13 +1154,14 @@ public static class Checks
             if(sprite.name.StartsWith("Icon"))Check(t.width==64&&t.height==64,"silhouette "+sprite.name);
         }
         Debug.Log("PASS UI kit borders, silhouettes and benchmark shader");
+        LegacySaves();
         DiagnosticRules();
         SprintRules();
         FinalPolish();
         HandsRules();
         DeliveryRules();
         ReleaseRules();
-        Check(PlayerSettings.bundleVersion=="0.6.0"&&PlayerSettings.Android.bundleVersionCode==6,"version");
+        Check(PlayerSettings.bundleVersion=="0.7.0"&&PlayerSettings.Android.bundleVersionCode==7,"version");
         var shift=new Workshop();
         Check(shift.WorkTime=="09:00","shift start");
         shift.done=2;
@@ -926,7 +1172,7 @@ public static class Checks
         DustRules();
         SoundRules();
         var pipeline=UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline as UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
-        Check(pipeline&&pipeline.useSRPBatcher,"SRP Batcher");
+        Check(PlayerSettings.colorSpace==ColorSpace.Linear&&pipeline&&pipeline.useSRPBatcher,"SRP Batcher");
         var hands=Resources.Load<GameObject>("Models/Workshop/hands_fp");
         int triangles=0;
         var palms=hands.GetComponentsInChildren<SkinnedMeshRenderer>();
@@ -951,6 +1197,8 @@ public static class Checks
         PeripheralRules();
         LooseRules();
         Catalog();
+        HardwareRules();
+        EconomyRules();
         VirtualRules();
         AssemblyRules();
         YearRules();
@@ -975,7 +1223,8 @@ public static class Checks
         int cash=w.balance;
         StartAtBench(w,0);w.Fit(true);w.Cancel();
         Check(w.balance==cash,"cancellation");
-        Check(w.Invest()&&w.Hire()&&!w.Hire(),"business");
+        w.balance=2599;Check(!w.Invest(),"investment threshold");
+        w.balance++;Check(w.Invest()&&w.balance==0&&w.Hire()&&!w.Hire(),"business");
         Check(w.Credit()&&w.debt==1000&&w.Credit()&&w.debt==0,"bank");
         var s=new Workshop{sandbox=true,balance=0};
         s.StartJob(0);
@@ -991,8 +1240,14 @@ public static class Checks
         var profile=(UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset)QualitySettings.renderPipeline;
         Check(profile.useSRPBatcher&&profile.supportsSoftShadows&&!profile.supportsAdditionalLightShadows,"mobile URP");
         var probes=UnityEngine.Object.FindObjectsByType<ReflectionProbe>();
-        Check(probes.Length==1&&probes[0].customBakedTexture&&probes[0].customBakedTexture.width==128,"reflection");
+        Check(probes.Length==1&&probes[0].customBakedTexture&&probes[0].customBakedTexture.width==256,"reflection");
         Check(RenderSettings.sun&&RenderSettings.sun.shadows==LightShadows.Soft,"main shadows");
+        var volume=UnityEngine.Object.FindAnyObjectByType<UnityEngine.Rendering.Volume>();
+        Check(volume&&volume.isGlobal&&volume.sharedProfile.TryGet(out UnityEngine.Rendering.Universal.Tonemapping tone)&&
+            tone.mode.value==UnityEngine.Rendering.Universal.TonemappingMode.ACES&&
+            volume.sharedProfile.TryGet(out UnityEngine.Rendering.Universal.Bloom bloom)&&bloom.intensity.value<=.33f&&bloom.threshold.value>=1.25f&&
+            volume.sharedProfile.TryGet(out UnityEngine.Rendering.Universal.ColorAdjustments color)&&color.contrast.value>=8&&
+            volume.sharedProfile.TryGet(out UnityEngine.Rendering.Universal.Vignette vignette)&&vignette.intensity.value<=.18f,"garage grade");
         SessionState.SetBool("PCX.capture",true);
         EditorApplication.update+=Capture;
         // Let editor startup callbacks finish before the play-mode domain reload.
@@ -1003,8 +1258,117 @@ public static class Checks
         if(!SessionState.GetBool("PCX.capture",false))return;
         EditorApplication.update+=Capture;
     }
+    static void CheckLayout(string screen,RectTransform host){
+        var corners=new Vector3[4];
+        Rect Frame(RectTransform item){
+            item.GetWorldCorners(corners);
+            var min=host.InverseTransformPoint(corners[0])-new Vector3(host.rect.xMin,host.rect.yMin);
+            var max=host.InverseTransformPoint(corners[2])-new Vector3(host.rect.xMin,host.rect.yMin);
+            return Rect.MinMaxRect(min.x,min.y,max.x,max.y);
+        }
+        var safe=UnityEngine.Object.FindAnyObjectByType<PCGame>().PreviewSafe;
+        var seen=new System.Collections.Generic.List<(Rect bounds,string name)>();
+        bool settings=screen.StartsWith("Layout Settings ")||screen.StartsWith("V7_Settings_");
+        if(settings){
+            int sliders=host.GetComponentsInChildren<UnityEngine.UI.Slider>().Length;
+            Check(sliders==(host.Find("Без звука")?4:host.Find("Вибрация")?1:0),screen+" slider count");
+        }
+        foreach(var button in host.GetComponentsInChildren<UnityEngine.UI.Selectable>()){
+            if(button is not UnityEngine.UI.Button&&!(settings&&button is UnityEngine.UI.Slider))continue;
+            var rect=Frame((RectTransform)button.transform);
+            if(button.GetComponentInParent<UnityEngine.UI.ScrollRect>() is {} list){
+                var mask=Frame(list.viewport);
+                rect=Rect.MinMaxRect(Mathf.Max(rect.xMin,mask.xMin),Mathf.Max(rect.yMin,mask.yMin),
+                    Mathf.Min(rect.xMax,mask.xMax),Mathf.Min(rect.yMax,mask.yMax));
+                if(rect.width<=0||rect.height<=0)continue;
+            }
+            Check(rect.xMin>=safe.xMin-1&&rect.yMin>=safe.yMin-1&&rect.xMax<=safe.xMax+1&&rect.yMax<=safe.yMax+1,
+                screen+" outside safe area "+button.name+" "+rect+" safe "+safe);
+            foreach(var other in seen){
+                float x=Mathf.Min(rect.xMax,other.bounds.xMax)-Mathf.Max(rect.xMin,other.bounds.xMin);
+                float y=Mathf.Min(rect.yMax,other.bounds.yMax)-Mathf.Max(rect.yMin,other.bounds.yMin);
+                Check(x<1||y<1,screen+" overlapping "+button.name+" / "+other.name+" "+x+" x "+y);
+            }
+            seen.Add((rect,button.name));
+        }
+        foreach(var text in host.GetComponentsInChildren<UnityEngine.UI.Text>()){
+            if(text.canvasRenderer.cull||string.IsNullOrEmpty(text.text))continue;
+            Check(text.cachedTextGenerator.characterCountVisible>=text.text.TrimEnd().Length,screen+" clipped "+text.text);
+        }
+        Check(seen.Count>=3,"empty layout "+screen);
+        Debug.Log("PASS layout "+screen+" "+seen.Count);
+    }
+    static void CheckChassis(string screen){
+        var pc=GameObject.Find("PC • Orion").transform;
+        Bounds Envelope(Transform group){
+            Check(group&&group.gameObject.activeInHierarchy,"missing mesh "+screen);
+            bool first=true;
+            var bounds=new Bounds();
+            foreach(var filter in group.GetComponentsInChildren<MeshFilter>()){
+                if(filter.name=="Nameplate")continue;
+                var m=pc.worldToLocalMatrix*filter.transform.localToWorldMatrix;
+                foreach(var v in filter.sharedMesh.vertices){
+                    var point=m.MultiplyPoint3x4(v);
+                    if(first){bounds=new Bounds(point,Vector3.zero);first=false;}
+                    else bounds.Encapsulate(point);
+                }
+            }
+            Check(!first,group.name);
+            return bounds;
+        }
+        if(screen=="V7_PC_Era2008_Fixed"){
+            var hdd=Envelope(pc.Find("HD drive_hdd"));
+            var mb=Envelope(pc.Find("HD mb_classic"));
+            Check(hdd.min.x>mb.max.x&&hdd.max.x<1.95f&&hdd.min.y>1.06f,"drive cage "+hdd+" vs "+mb);
+            var atx=Array.Find(pc.GetComponentsInChildren<MeshFilter>(),f=>f.name=="ATX");
+            Check(atx&&hdd.max.y<Envelope(atx.transform).min.y,"HDD clear of power loom");
+            void CheckMatte(Renderer renderer){
+                var block=new MaterialPropertyBlock();
+                var materials=renderer.sharedMaterials;
+                for(int i=0;i<materials.Length;i++){
+                    if(materials[i].name is "Ink" or "Paper")continue;
+                    renderer.GetPropertyBlock(block,i);
+                    float gloss=block.GetFloat("_Smoothness");
+                    Check(gloss>0&&gloss<=.1f&&block.GetColor("_EmissionColor").maxColorComponent==0,"matte "+renderer.name+" "+materials[i].name);
+                }
+            }
+            CheckMatte(atx.GetComponent<Renderer>());
+            foreach(var renderer in pc.Find("HD drive_hdd").GetComponentsInChildren<MeshRenderer>())
+                if(renderer.name!="Nameplate")CheckMatte(renderer);
+            Check(!pc.Find("Intake RGB").GetComponent<Light>().enabled,"office intake glare");
+            Debug.Log($"PASS geometry HDD clearance {(hdd.min.x-mb.max.x)*100:F1} mm");
+        }else{
+            var side=Array.FindAll(pc.GetComponentsInChildren<MeshFilter>(),f=>f.name.StartsWith("FanBlade_Side"));
+            Check(side.Length==2,"two side fans");
+            float a=pc.InverseTransformPoint(side[0].transform.position).y,b=pc.InverseTransformPoint(side[1].transform.position).y;
+            var cable=Array.Find(pc.GetComponentsInChildren<MeshFilter>(),f=>f.name=="ATX");
+            Check(cable&&cable.GetComponent<Renderer>().enabled&&Envelope(cable.transform).min.z<-.5f,"visible ATX 24-pin");
+            var rad=Array.Find(pc.GetComponentsInChildren<MeshFilter>(),f=>f.name=="Radiator");
+            Check(rad&&Mathf.Min(a,b)-.5f>1.06f&&Mathf.Max(a,b)+.5f<Envelope(rad.transform).min.y&&Mathf.Abs(a-b)>1,
+                "side fan clearance "+a+" "+b);
+            Debug.Log("PASS geometry two side fans and ATX harness");
+        }
+    }
     static int peakScene;
     static void CheckScreen(string screen,RectTransform host){
+        if(screen.StartsWith("Layout ")||screen.StartsWith("HandsV6_")||screen.StartsWith("V7_Settings_")||screen.StartsWith("V7_HUD_")||screen.StartsWith("V7_WinOS_")||screen=="BazaarV5")CheckLayout(screen,host);
+        if(screen=="V7_Final_MailEconomy"){
+            var labels=host.GetComponentsInChildren<UnityEngine.UI.Text>();
+            foreach(string text in new[]{"Бюджет на детали   $408","Чистая оплата работы","+$115","+$42","+$45"})
+                Check(Array.Exists(labels,t=>t.text==text),"mail "+text);
+        }
+        if(screen=="V7_HUD_Garage_Clean")
+            Check(UnityEngine.Object.FindAnyObjectByType<PCGame>().PreviewDeskClear,"garage labels and wiring hidden at monitor");
+        if(screen=="V7_PC_Era2008_Fixed"||screen=="V7_PC_Era2026_Fixed")CheckChassis(screen);
+        if(screen=="Layout Debt 20x9"||screen=="Layout Debt 16x9")
+            Check(Array.Exists(host.GetComponentsInChildren<UnityEngine.UI.Text>(),t=>t.text=="Списание по займу   $18 / день"),"active debt");
+        if(screen=="V7_EraProgressUI")
+            Check(Array.Exists(host.GetComponentsInChildren<UnityEngine.UI.Text>(),t=>t.text=="Нет активного долга · при займе $22 / день"),"zero debt");
+        if(screen=="V7_WinOS_ShopScroll"||screen=="V7_WinOS_MailOrders"||screen=="BazaarV5"){
+            var scroller=host.GetComponentInChildren<UnityEngine.UI.ScrollRect>();
+            Check(scroller&&scroller.vertical&&!scroller.horizontal&&scroller.verticalScrollbar&&
+                scroller.content.rect.height>scroller.viewport.rect.height,"vertical scroll "+screen);
+        }
         if(screen.StartsWith("HandsV6_")){
             foreach(var palm in UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>()){
                 if(palm.gameObject.layer!=28)continue;
@@ -1023,8 +1387,8 @@ public static class Checks
             if(screen=="HandToolAction"){
                 Check(GameObject.Find("Garage/workbench/AirCan")&&GameObject.Find("Air jet"),"air can and jet");
                 var pc=GameObject.Find("PC • Orion").transform;
-                var panel=pc.Find("case_mid(Clone)/GlassPanel").GetComponent<Renderer>();
-                Check(panel.gameObject.activeInHierarchy&&Mathf.Abs(panel.bounds.center.x-pc.position.x)>3.5f&&
+                var panel=Array.Find(pc.GetComponentsInChildren<Renderer>(),r=>r.name=="GlassPanel");
+                Check(panel&&panel.gameObject.activeInHierarchy&&Mathf.Abs(panel.bounds.center.x-pc.position.x)>3.5f&&
                     Mathf.Abs(panel.bounds.min.y)<.22f,"panel on workbench");
             }
         }
@@ -1048,8 +1412,14 @@ public static class Checks
         }
         foreach(var line in UnityEngine.Object.FindObjectsByType<LineRenderer>())
             if(line.enabled)total+=2*(line.positionCount-1);
-        if(screen=="FullGarage"||screen=="FullBench"||screen=="FullInventory")Debug.Log($"Measured {screen} {total}/100000 triangles");
-        Check(total<=100000,screen+" active scene triangles "+total);
+        if(screen=="V7_PC_Era2026_AIO"||screen=="FullBench"){
+            var root=GameObject.Find("PC • Orion").transform;
+            foreach(string name in new[]{"Radiator","Hose0","Hose1","FanBlade_Rad2","FanBlade_GPU2"}){
+                Check(Array.Exists(root.GetComponentsInChildren<MeshFilter>(),f=>f.name==name),"HD component "+name);
+            }
+        }
+        if(screen=="V7_PC_Era2026_AIO"||screen=="FullGarage"||screen=="FullBench"||screen=="FullInventory")Debug.Log($"Measured {screen} {total}/150000 triangles");
+        Check(total<=150000,screen+" active scene triangles "+total);
         peakScene=Math.Max(peakScene,total);
         if(screen=="NoSignalV2"){
             var labels=host.GetComponentsInChildren<UnityEngine.UI.Text>();
@@ -1071,17 +1441,24 @@ public static class Checks
         if(screen.StartsWith("Preset")){
             var profile=(UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset)QualitySettings.renderPipeline;
             int id=screen[6]-'0';
+            var data=profile.rendererDataList[2-id];
+            var ao=data.rendererFeatures.Find(f=>f is UnityEngine.Rendering.Universal.ScreenSpaceAmbientOcclusion);
+            var camera=Camera.main.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+            Check(camera.scriptableRenderer==profile.GetRenderer(2-id),screen+" renderer");
+            Check((ao&&ao.isActive)==(id>0)&&profile.msaaSampleCount==(1<<id)&&
+                profile.mainLightShadowmapResolution==(512<<id)&&PlayerPrefs.GetInt("graphics",-1)==id,screen+" quality");
+            if(ao)Check(new SerializedObject(ao).FindProperty("m_Settings.Downsample").boolValue==(id==1),screen+" SSAO");
             Check(profile.useSRPBatcher&&Mathf.Approximately(profile.renderScale,new[]{.75f,.9f,1f}[id]),screen);
         }
         if(screen=="ReceiptV4"){
             var labels=new System.Collections.Generic.HashSet<string>();
             foreach(var t in host.GetComponentsInChildren<UnityEngine.UI.Text>())labels.Add(t.text);
-            foreach(string label in new[]{"Продолжить","Чистая прибыль","Итоговый баланс","+$337","$1637"})
+            foreach(string label in new[]{"Продолжить","Чистая прибыль","Итоговый баланс","+$143","$893"})
                 Check(labels.Contains(label),"receipt "+label);
         }
         if(screen!="WorkbenchV4"&&screen!="CardsWide")return;
         var shelf=host.GetComponentInChildren<UnityEngine.UI.ScrollRect>();
-        Check(shelf&&shelf.content.childCount==2,"two options "+screen);
+        Check(shelf&&shelf.content.childCount>=2,"shelf options "+screen);
         var a=(RectTransform)shelf.content.GetChild(0);
         var b=(RectTransform)shelf.content.GetChild(1);
         Check(a.anchoredPosition.y==b.anchoredPosition.y&&a.anchoredPosition.x+a.rect.width<=b.anchoredPosition.x&&
@@ -1092,9 +1469,15 @@ public static class Checks
         if(!EditorApplication.isPlaying||Time.frameCount<14||!UnityEngine.Object.FindAnyObjectByType<PCGame>())return;
         EditorApplication.update-=Capture;
         SessionState.SetBool("PCX.capture",false);
+        int graphics=PlayerPrefs.GetInt("graphics",-1);
         try{
-            UnityEngine.Object.FindAnyObjectByType<PCGame>().Preview(CheckScreen);
-            Debug.Log($"PASS active scene peak {peakScene}/100000 triangles");
+            try{UnityEngine.Object.FindAnyObjectByType<PCGame>().Preview(CheckScreen);}
+            finally{
+                if(graphics<0)PlayerPrefs.DeleteKey("graphics");
+                else PlayerPrefs.SetInt("graphics",graphics);
+                PlayerPrefs.Save();
+            }
+            Debug.Log($"PASS active scene peak {peakScene}/150000 triangles");
             Debug.Log("PASS UI and rendering, graphics presets, camera views, receipt and responsive shelf");
             EditorApplication.Exit(0);
         }catch(Exception e){Debug.LogException(e);EditorApplication.Exit(1);}

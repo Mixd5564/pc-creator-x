@@ -6,32 +6,51 @@ public partial class Workshop
     // A personal project uses the existing nine assembly steps and occupies the client bay.
     public bool resale,checkedForTransport;
     public string JobTitle=>resale?"ПК на продажу":Jobs[job];
-    public bool BuyCase(){
-        if(sandbox||localPC||job>=0||balance<CasePrice||!Layout.Receive(this))return false;
-        balance-=CasePrice;
+    public bool BuyCase(PartInfo chassis=null){
+        if(Catalog)chassis??=Default(9,false);
+        int price=chassis?.price??CasePrice;
+        if(chassis!=null&&(chassis.Index!=9||!Unlocks(chassis)))return false;
+        if(sandbox||localPC||job>=0||balance<price||!Layout.Receive(this))return false;
+        balance-=price;
         BeginJob(0);
-        resale=true;spent=CasePrice;
+        if(chassis!=null)caseId=chassis.id;
+        resale=true;spent=price;
         return true;
     }
     int Units(int slot)=>slot==3&&RamCount==4?2:1;
-    public int ShelfCount(int slot,bool high)=>Personal.Available(slot,high);
-    int StockCost(int slot,bool high)=>PartCatalog.Get(slot,high).price*Units(slot);
+    public int ShelfCount(int slot,bool high)=>Catalog&&LoosePart.Supported(slot)?Personal.Count(Candidate(slot,high)):Personal.Available(slot,high);
+    int StockCost(int slot,bool high)=>Catalog&&!legacyOrder&&(slot==2||slot==8)?Consumable(slot):(legacyOrder?PartCatalog.Get(slot,high):Candidate(slot,high)).price*Units(slot);
     void MoveStock(int slot,bool high,int direction){
+        if(Catalog&&LoosePart.Supported(slot)){
+            var part=Selected(slot);
+            for(int i=0;i<Units(slot);i++){
+                if(direction>0)Personal.shelf.Add(part.id);
+                else Personal.shelf.Remove(part.id);
+            }
+            spent-=direction*(legacyOrder?StockCost(slot,high):part.price*Units(slot));
+            return;
+        }
         Personal.stock[slot*2+(high?1:0)]+=direction*Units(slot);
         spent-=direction*StockCost(slot,high);
     }
-    public bool CheckedPC=>missing==0&&job>=0&&!localPC&&!sandbox&&Ready&&
+    public bool UnsafeHeat=>Catalog&&!legacyOrder&&Ready&&(Hardware||Repair)&&
+        (Hot||os.overheated||os.CpuTemp(this,1)>95||os.GpuTemp(this,1)>95);
+    public bool CheckedPC=>missing==0&&job>=0&&!localPC&&!sandbox&&Ready&&!UnsafeHeat&&
+        (!Catalog||legacyOrder||Cleaning||PostFault()=="")&&
         (Cleaning||checkedForTransport&&!Layout.On(Item.ClientPC,1,this)||os.postPassed&&os.installed&&os.Signal&&PassedBench&&
             (!Cleanup||os.AllConnected)&&(!resale||os.AllConnected&&os.score>0)&&PostFault()==""&&!os.Busy);
     public bool OnIntake=>Layout.On(Item.ClientPC,2,this);
     public bool CanHandOver=>CanDeliver&&(OnIntake||!Manual&&Layout.On(Item.ClientPC,1,this));
     public bool CanList=>resale&&CheckedPC&&(OnIntake||!Manual&&Layout.On(Item.ClientPC,1,this));
-    public int DualBonus=>Dual?45:0;
-    public int LightBonus=>os.rgbMode==RGBMode.Off?0:25;
-    public int SystemBonus=>os.installed?65:0;
-    public int Estimate=>spent+os.score/32+DualBonus+LightBonus+SystemBonus;
+    int ListingBonus(int rate)=>Percent(spent,Rate(rate+1,rate,System.Math.Max(1,rate-1)));
+    public int DualBonus=>Dual?(Catalog?ListingBonus(3):45):0;
+    public int LightBonus=>os.rgbMode==RGBMode.Off?0:Catalog?ListingBonus(2):25;
+    public int SystemBonus=>os.installed?(Catalog?ListingBonus(4):65):0;
+    public int ScoreBonus=>Catalog?System.Math.Min(os.score/32,ListingBonus(6)):os.score/32;
+    public int Estimate=>spent+ScoreBonus+DualBonus+LightBonus+SystemBonus;
     public int Offer(int buyer){
         if(!CanList||buyer<0||buyer>=3)return 0;
+        if(Catalog)return Estimate+(buyer-1)*Percent(spent,3);
         return buyer switch {
             0=>Estimate-40,
             1=>Estimate+os.score/84,
@@ -58,10 +77,30 @@ public partial class PCGame
         receiptItems.Clear();
         receiptItems.Add("ПК передан покупателю");
         receiptItems.Add("Оплата получена");
-        fx.Play("order_done");vibration.Pulse(40);Save();Go(Page.Receipt);
+        fx.Play("cash_register");vibration.Pulse(40);Save();Go(Page.Receipt);
     }
     void MarketUI(){
-        OfficeHeader("Барахолка   /   Продажа ПК");
+        OfficeHeader(home.CanList?"Барахолка   /   Продажа ПК":"Барахолка    /    Б/у детали");
+        if(home.Catalog&&!home.sandbox&&!home.CanList){
+            Txt("Риск прогара "+home.DefectRisk+"%   ·   После покупки осмотрите деталь в руках.",wx+4,wy+52,ww-8,43,18,pen,1);
+            var offers=System.Array.FindAll(PartCatalog.All,p=>p.year==home.CurrentYear&&LoosePart.Supported(p.Index));
+            OfficeList("Б/у детали",wx,wy+101,ww,248,offers.Length*80,()=>{
+                for(int i=0;i<offers.Length;i++){
+                    var part=offers[i];int cost=home.MarketPrice(part);
+                    float y=wy+101+i*80;
+                    Box(wx,y,ww-19,74,0xeaf1f9,1,10);
+                    PreviewImage(part.Icon,wx+8,y+3,68,host);
+                    Txt(part.Title,wx+88,y+4,ww-302,34,19,pen,2);
+                    Txt("В магазине  "+Money(part.price)+"    ·    "+part.year,wx+88,y+38,ww-305,30,17,secondary);
+                    Key("Купить   "+Money(cost),wx+ww-198,y+13,162,48,()=>OSChange(()=>{
+                        notice=Delivered(home.BuyUsed(part))?"Доставлено на приёмку":"Освободите стол приёмки";
+                    }),accent,snow,home.balance>=cost,18,1,7).name="Б/у "+part.id;
+                }
+            });
+            Txt(notice!=""?notice:home.resale?"Для продажи подключите ПК и пройдите Bench3D":"Соберите ПК на продажу из деталей со склада.",wx+4,wy+358,ww-205,53,18,secondary);
+            Key("В магазин",wx+ww-188,wy+358,188,51,()=>{storeSlot=9;OpenApp(OSPage.Store);},accent,snow,true,19,1,8);
+            return;
+        }
         if(!home.CanList){
             AppIcon(8,wx+ww/2-48,wy+84,96);
             string hint=home.resale?home.CheckedPC?"Перенесите ПК на приёмку":
@@ -80,7 +119,7 @@ public partial class PCGame
             Txt((row==0?"":"+")+Money(amount),wx+col-99,y,82,38,18,row==0?pen:okGreen,1,TextAnchor.MiddleRight);
         }
         Stat(0,"Корпус и детали",home.spent);
-        Stat(1,"Bench3D   "+home.os.score,home.os.score/32);
+        Stat(1,"Bench3D   "+home.os.score,home.ScoreBonus);
         Stat(2,"Двухканал",home.DualBonus);
         Stat(3,"Подсветка RGB",home.LightBonus);
         Stat(4,"WinOS",home.SystemBonus);
@@ -89,21 +128,24 @@ public partial class PCGame
         Txt(Money(home.Estimate),wx+col-160,wy+340,142,56,26,accent,1,TextAnchor.MiddleRight);
         float x=wx+col+22,w=ww-col-22;
         string[] names={"Анна  ·  Для дома","Максим  ·  Для игр","Алексей  ·  Для студии"};
+        w-=18;
+        OfficeList("Предложения",x,wy+69,w+18,334,3*133,()=>{
         for(int i=0;i<3;i++){
             int id=i,price=home.Offer(i);
-            float y=wy+69+i*115;
-            Box(x,y,w,104,0xf2f5f8,1,8);
+            float y=wy+69+i*133;
+            Box(x,y,w,125,0xf2f5f8,1,8);
             Icon(Symbol.User,x+14,y+16,27,accent);
-            Txt(names[i],x+52,y+8,w-201,39,19,pen,1);
-            Txt(Money(price),x+18,y+47,115,45,24,pen,1);
-            Txt("Прибыль  +"+Money(price-home.spent),x+128,y+48,w-274,43,17,okGreen,1);
-            Key("Продать",x+w-136,y+27,123,49,()=>SellPC(id),accent,snow,true,18,1,7).name="Продать "+id;
+            Txt(names[i],x+52,y+8,w-65,39,19,pen,1);
+            Txt(Money(price),x+18,y+45,140,40,24,pen,1);
+            Txt("Прибыль  +"+Money(price-home.spent),x+18,y+83,w-162,32,17,okGreen,1);
+            Key("Продать",x+w-136,y+57,123,49,()=>SellPC(id),accent,snow,true,18,1,7).name="Продать "+id;
         }
+        });
     }
 }
 public partial class Hands
 {
-    static bool OwnSpare(LoosePart p)=>p.exists&&!p.client&&!p.issued&&!p.original&&LoosePart.Supported(p.slot);
+    static bool OwnSpare(LoosePart p)=>p.exists&&!p.client&&!p.issued&&!p.original&&!p.uncheckedPart&&LoosePart.Supported(p.slot);
     public bool CanDiscard=>IsLoose(Held)&&OwnSpare(Part(Held))&&Part(Held).faulty;
     public bool Discard(){
         if(!CanDiscard)return false;
@@ -113,7 +155,7 @@ public partial class Hands
         if(!IsLoose(Held)||w.sandbox||w.localPC||w.Layout!=this)return 0;
         var p=Part(Held);
         if(!OwnSpare(p)||p.faulty)return 0;
-        return PartCatalog.Get(p.slot,p.high).price*(p.slot==3&&p.sticks==4?2:1)*65/100;
+        return w.UsedPrice(p.Info.price*(p.slot==3&&p.sticks==4?2:1));
     }
     public bool SellHeld(Workshop w){
         int price=OfferUsed(w);
@@ -125,7 +167,7 @@ public partial class Hands
     internal void Scrap(Workshop w,int slot){
         int i=System.Array.FindIndex(loose,p=>!p.exists);
         if(i<0)return;
-        loose[i]=new LoosePart{exists=true,faulty=true,slot=slot,high=w.choice[slot]};
+        loose[i]=new LoosePart{exists=true,faulty=true,partId=w.Selected(slot).id,slot=slot,high=w.choice[slot]};
         for(int level=1;level<=4;level++)for(float x=25.2f;x<34.6f;x+=1.8f){
             var p=new Placement(x,2.25f,0,level);
             if(!Valid(Item.Loose+i,p,w))continue;

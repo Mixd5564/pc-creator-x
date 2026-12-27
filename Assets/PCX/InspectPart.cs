@@ -64,12 +64,22 @@ public partial class PCGame
 {
     bool inspecting;
     Quaternion partAngle;
+    float turned;
     void InspectHud(){
         var part=game.Layout.Part(game.Layout.Held);
         var input=Panel(0,0,W,H,ink,0);
         input.raycastTarget=true;
+        input.name="Осмотр детали";
         var swipe=input.gameObject.AddComponent<TouchArea>();
+        var status=part.uncheckedPart?Txt("",W/2-300,Y+94,600,48,22,blue,1,TextAnchor.MiddleCenter):null;
+        void InspectStatus(){
+            if(!status)return;
+            status.text=turned<360?"Осмотр   "+Mathf.FloorToInt(turned)+"° / 360°":part.faulty?"Следы прогара  ·  Непригодна":"Проверено  ·  Дефектов нет";
+            status.color=C(turned<360?blue:part.faulty?danger:good);
+        }
+        InspectStatus();
         swipe.onDelta=delta=>{
+            turned+=delta.magnitude*.36f/S;InspectStatus();
             partAngle=Quaternion.Euler(delta.y*.36f/S,-delta.x*.36f/S,0)*partAngle;
             rig.Inspect(part,partAngle);
         };
@@ -82,13 +92,18 @@ public partial class PCGame
     }
     void StartInspection(){
         if(!Hands.IsLoose(game.Layout.Held))return;
-        inspecting=true;
+        inspecting=true;turned=0;
         movement=velocity=Vector2.zero;
         partAngle=Quaternion.Euler(-71,12,-7);
         Draw();
     }
     void EndInspection(){
         inspecting=false;
+        var h=game.Layout;
+        if(turned>=360&&Hands.IsLoose(h.Held)&&h.Part(h.Held).uncheckedPart){
+            h.loose[Hands.Index(h.Held)].uncheckedPart=false;
+            Save();
+        }
         Draw();
     }
     Button recycle,sell;
@@ -97,13 +112,13 @@ public partial class PCGame
     void PartActions(){
         var h=game.Layout;
         if(!Hands.IsLoose(h.Held))return;
-        Btn("Осмотреть",L,Y+180,209,59,StartInspection);
-        recycle=Btn("Выбросить",W/2-117,H-Y-111,234,67,()=>{
-            if(AtBin&&h.Discard()){fx.Play("discard");Save();Draw();}
+        Btn("Осмотреть",R-210,Y+343,210,59,StartInspection);
+        recycle=Btn("Выбросить",W/2-117,Y+609,234,67,()=>{
+            if(AtBin&&h.Discard()){fx.Play("trash_drop");Save();Draw();}
         },true);
         int price=h.OfferUsed(game);
-        sell=Btn("Продать за "+Money(price),W/2-148,H-Y-111,296,67,()=>{
-            if(validDrop&&candidate.Table==2&&h.SellHeld(game)){fx.Play("order_done");Save();Draw();}
+        sell=Btn("Продать за "+Money(price),W/2-148,Y+609,296,67,()=>{
+            if(validDrop&&candidate.Table==2&&h.SellHeld(game)){fx.Play("cash_register");Save();Draw();}
         },true);
     }
 }

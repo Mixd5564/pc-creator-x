@@ -193,7 +193,7 @@ public partial class Workshop
     public VirtualOS os;
     public bool Cleanup=>job==6;
     public bool Service=>job==2||job==3||Cleanup;
-    public int TargetFor(int id)=>!Premium?0:id==0?7000:id==4?6600:0;
+    public int TargetFor(int id)=>!Premium?0:Catalog&&(id==0||id==4)?2000+EraIndex*1050:id==0?7000:id==4?6600:0;
     public int targetScore=>localPC?0:TargetFor(job);
     public bool PassedBench=>!os.overheated&&(Repair||resale?os.score>0:os.score>=targetScore);
     public bool CanDeliver=>!resale&&CheckedPC;
@@ -221,6 +221,11 @@ public partial class Workshop
             if(step==0)return "NO VIDEO";
             if(Wiring||action==AssemblyAction.Tighten||removing)return "POWER CABLE";
         }
+        if(Catalog){
+            if(Selected(0).ddr!=Selected(3).ddr)return "DDR";
+            if(!Selected(0).m2&&Selected(4).m2)return "M.2";
+            if(Selected(7).wattage<RequiredWatts())return "PSU OVERLOAD";
+        }
         if(Selected(7).wattage<Selected(6).minPsu)return "PSU OVERLOAD";
         if(Hardware&&!Ready)return "CASE OPEN";
         return "";
@@ -231,12 +236,14 @@ public partial class Workshop
         "NO CPU"=>"Установите процессор",
         "CPU SOCKET"=>"Сокет процессора не подходит к плате",
         "NO RAM"=>"Установите оперативную память",
-        "NO SSD"=>"Подключите накопитель M.2",
+        "DDR"=>"Память не подходит к плате",
+        "M.2"=>"На плате нет слота M.2",
+        "NO SSD"=>"Подключите накопитель",
         "CPU FAN"=>"Установите кулер процессора",
         "NO VIDEO"=>"Установите видеокарту",
         "NO PSU"=>"Установите блок питания",
         "POWER CABLE"=>"Проверьте кабели питания",
-        "PSU OVERLOAD"=>"Требуется БП от "+Selected(6).minPsu+" Вт",
+        "PSU OVERLOAD"=>"Требуется БП от "+(Catalog?RequiredWatts():Selected(6).minPsu)+" Вт",
         "CASE OPEN"=>"Завершите сборку и установите стекло",
         _=>"Оборудование готово к загрузке"
     };

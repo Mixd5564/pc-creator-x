@@ -8,10 +8,12 @@ public struct LoosePart
     public const int Limit=32,DetailBudget=29000;
     public static readonly int[] Slots={0,1,3,4,5,6,7};
     public int slot,sticks;
-    public bool exists,high,client,faulty,original,issued;
+    public bool exists,high,client,faulty,original,issued,uncheckedPart;
     public Placement position;
-    public string Model=>PartCatalog.Get(slot,high).modelKey;
-    public string Label=>Workshop.Parts[slot]+(faulty?" · неисправна":client?" · заказ":original?" · личная":high?" · улучшенная серия":"");
+    public string partId;
+    public PartInfo Info=>PartCatalog.Find(partId)??PartCatalog.Get(slot,high);
+    public string Model=>Info.modelKey;
+    public string Label=>(PartCatalog.Find(partId)?.Title??Workshop.Parts[slot])+(uncheckedPart?" · осмотрите":faulty?" · неисправна":client?" · заказ":original?" · личная":high?" · улучшенная серия":"");
     public static bool Supported(int slot)=>slot>=0&&slot<8&&slot!=2;
     public Quaternion Rest=>slot switch {
         6=>Quaternion.Euler(180,0,0),3=>Quaternion.Euler(0,0,90),
@@ -19,8 +21,9 @@ public struct LoosePart
     };
     public V Size=>slot switch {
         0=>new V(2.68f,.48f,2.94f),1=>new V(.40f,.08f,.40f),
-        3=>new V(1.41f,.14f,.5f),4=>new V(1.1f,.12f,.25f),
-        5=>new V(1.01f,1,1.11f),6=>new V(high?3.29f:2.63f,.59f,1.36f),
+        3=>new V(1.41f,.14f,.5f),4=>Model=="drive_hdd"?new V(1.1f,1.22f,.87f):Model=="drive_sata"?new V(1.1f,1.22f,.72f):new V(1.1f,.18f,.25f),
+        5=>Model.StartsWith("aio")?new V(Model=="aio_360"?3.72f:2.52f,1.95f,1.36f):new V(1.15f,1.02f,1.22f),
+        6=>new V(Model=="gpu_flagship"?3.36f:Model=="gpu_wide"?2.9f:high?3.29f:2.63f,.67f,1.36f),
         _=>new V(2.04f,.73f,1.74f)
     };
 }
@@ -54,7 +57,7 @@ public partial class Hands
         if(!IsBox(id)||Carrying&&Held!=id)return false;
         ref var box=ref boxes[(int)id-8];
         if(!box.packed||!LoosePart.Supported(box.slot))return false;
-        if(!ReceivePart(new LoosePart{slot=box.slot,high=box.high,issued=box.issued,client=box.issued,sticks=2}))return false;
+        if(!ReceivePart(new LoosePart{uncheckedPart=box.used,faulty=box.faulty,partId=box.partId,slot=box.slot,high=box.high,issued=box.issued,client=box.issued,sticks=2}))return false;
         box=default;
         return true;
     }
@@ -66,8 +69,9 @@ public partial class Hands
         if(!IsLoose(Held))return false;
         var p=Part(Held);
         if(p.issued){Consume();return true;}
-        if(p.client||p.original||p.faulty)return false;
-        w.Personal.stock[p.slot*2+(p.high?1:0)]+=p.sticks==4?2:1;
+        if(p.client||p.original||p.faulty||p.uncheckedPart)return false;
+        if(!string.IsNullOrEmpty(p.partId)){w.Personal.shelf.Add(p.partId);if(p.sticks==4)w.Personal.shelf.Add(p.partId);}
+        else w.Personal.stock[p.slot*2+(p.high?1:0)]+=p.sticks==4?2:1;
         Consume();return true;
     }
     public void ClearClient(){
@@ -77,7 +81,7 @@ public partial class Hands
     public bool Issued(int slot)=>Array.Exists(loose,p=>p.exists&&p.issued&&p.slot==slot);
     public bool Extract(Workshop w,int pc,int slot){
         if(Carrying||!LoosePart.Supported(slot)||Bench(w)!=pc||!w.Opened(pc)||!w.InstalledAt(pc,slot))return false;
-        var p=new LoosePart{slot=slot,client=pc==1,high=pc==0?w.Personal.parts[slot]:w.choice[slot],
+        var p=new LoosePart{partId=w.Catalog?(pc==0?w.Personal.Installed(slot):w.Selected(slot)).id:null,slot=slot,client=pc==1,high=pc==0?w.Personal.parts[slot]:w.choice[slot],
             original=pc==0&&w.Personal.Original(slot),sticks=slot==3?(pc==0?w.Personal.sticks:w.RamCount):0,
             faulty=pc==1&&w.Broken&&WorkshopFault(w)==slot};
         if(!ReceivePart(p))return false;
@@ -91,6 +95,7 @@ public partial class Hands
         if(!IsLoose(Held)||pc<0||pc>1||Bench(w)!=pc)return "Нужен ПК на верстаке";
         var p=Part(Held);
         int s=p.slot,bit=1<<s;
+        if(p.uncheckedPart)return "Осмотрите деталь";
         if(p.faulty&&!p.client)return "Деталь сгорела";
         if(pc==0&&p.client)return p.faulty?"Неисправная деталь клиента":"Деталь принадлежит клиенту";
         if(!w.Opened(pc))return "Сначала откройте корпус";
@@ -101,6 +106,12 @@ public partial class Hands
             if(!p.issued&&(w.Layout.Waiting(s)||Issued(s)))return "Используйте деталь заказа";
             if(p.original)return "Несовместимая платформа";
             if(s==3&&p.sticks!=w.RamCount)return "Выберите такое же число модулей";
+            if(w.Catalog){
+                var problem=w.Incompatible(p.Info);
+                if(problem!="")return problem;
+                if(w.Premium&&!p.high&&(s==3||s==6))return "Нужна Pro";
+                return p.issued&&!w.sandbox&&(w.legacyOrder?w.Price(p.high):w.UnitPrice(p.Info))>w.balance?"Недостаточно средств":"";
+            }
             if(s==1&&w.Selected(0).socket!=PartCatalog.Get(1,p.high).socket)return "Нужен "+w.Selected(0).socket;
             if(w.Premium&&!p.high&&(s==3||s==6))return "Нужна Pro";
             if(s==7&&PartCatalog.Get(7,p.high).wattage<w.Selected(6).minPsu)return "Недостаточно мощности БП";
@@ -109,6 +120,8 @@ public partial class Hands
         }else{
             var rig=w.Personal;
             if((rig.missing&bit)==0)return "Сначала снимите установленную деталь";
+            if(w.Catalog&&p.Info.RadiatorSize>w.Default(9,false).radiator)return "Нет места для СЖО";
+            if(w.Catalog)return rig.Conflict(p.Info,rig.missing);
             if(s<=1&&(rig.missing&(1<<(1-s)))==0){
                 string socket=p.original?"775":PartCatalog.Get(s,p.high).socket;
                 if(socket!=rig.Installed(1-s).socket)return "Несовместимый сокет";
@@ -126,6 +139,7 @@ public partial class Hands
         if(pc==0){
             var rig=w.Personal;
             rig.missing&=~bit;
+            if(w.Catalog)rig.installed[s]=p.Info.id;
             rig.parts[s]=p.high;
             rig.original=p.original?rig.original|bit:rig.original&~bit;
             if(s==3)rig.sticks=p.sticks;
@@ -149,6 +163,7 @@ public partial class Workshop
     internal void FitPhysical(LoosePart p){
         int s=p.slot;
         os.HardwareChanged();
+        if(Catalog){installed[s]=p.Info.id;pick=p.Info;}
         choice[s]=p.high;
         if(p.issued){int price=Cost(p.high);spent+=price;balance-=price;}
         else if(resale)spent+=StockCost(s,p.high);
@@ -157,7 +172,8 @@ public partial class Workshop
         Installed(s);
     }
     void ReturnStock(int s){
-        Personal.stock[s*2+(choice[s]?1:0)]+=Units(s);
+        if(Catalog){for(int i=0;i<Units(s);i++)Personal.shelf.Add(installed[s]);}
+        else Personal.stock[s*2+(choice[s]?1:0)]+=Units(s);
         fromStock&=~(1<<s);
     }
 }
@@ -270,10 +286,10 @@ public partial class PCGame
     void ComponentMenu(Workshop owner){
         int pc=game.localPC?0:1;
         if(owner.Layout.Bench(owner)!=pc||game.removing||game.action!=AssemblyAction.Select)return;
-        float x=R-211,y=Y+98;
+        float x=R-211,y=Y+(game.Catalog&&!componentList?157:90);
         Btn(componentList?"Свернуть":"Детали ПК",x,y,211,54,()=>{componentList=!componentList;Draw();});
         if(!componentList)return;
-        var panel=Panel(R-386,y+58,386,419,ink,.99f);
+        var panel=Panel(R-386,y+58,386,366,ink,.99f);
         panel.raycastTarget=true;
         bool open=owner.Opened(pc);
         if(pc==1&&(!game.Hardware||game.GlassOn)){
@@ -285,12 +301,12 @@ public partial class PCGame
         }else Txt(open?"Снять деталь":"Откройте корпус",R-365,y+68,345,45,21,white,1);
         for(int i=0;i<LoosePart.Slots.Length;i++){
             int slot=LoosePart.Slots[i];
-            float row=y+118+i*50;
+            float row=y+117+i*44;
             bool fitted=owner.InstalledAt(pc,slot);
             Txt(Workshop.Parts[slot],R-370,row,215,44,17,fitted?white:muted,1);
-            Btn(fitted?"В руки":"Пусто",R-144,row,132,44,()=>{
+            Btn(fitted?"В руки":"Пусто",R-144,row,132,41,()=>{
                 if(!owner.Layout.Extract(owner,pc,slot))return;
-                fx.Play("slot_snap");Save();Go(Page.Room);
+                fx.Play("item_pickup");Save();Go(Page.Room);
             },false,open&&fitted,18).name="Извлечь "+slot;
         }
     }
@@ -300,18 +316,18 @@ public partial class PCGame
         var h=owner.Layout;
         int pc=h.Bench(owner);
         carryError=h.InstallProblem(owner,pc);
-        if(carryError!="")return;
+        if(carryError!=""){fx.Play("ui_error");return;}
         var part=h.Part(h.Held);
         if(pc==0){home=owner;game=owner.PersonalComputer();caseOpen=true;}
         Go(Page.Bench);
         busy=true;
         rig.QuickView(0);
-        rig.PreviewPart(game,part.slot,part.high,part.slot);
+        rig.PreviewPart(game,part.slot,part.high,part.slot,part.Info);
         rig.Tick(Center,false,false);
         var animation=rig.Insert();
         void Done(){
             if(h.Install(owner,pc)){
-                fx.Play("slot_snap");vibration.Pulse(25);
+                fx.Play("part_snap");vibration.Pulse(25);
                 if(pc==0)game=owner.PersonalComputer();
             }
             busy=false;Changed();

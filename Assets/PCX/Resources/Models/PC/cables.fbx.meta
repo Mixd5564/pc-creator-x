@@ -14,6 +14,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Carbon
     second: {fileID: 2100000, guid: 281fd914cb308824898f5d9ef8388b3f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Steel
+    second: {fileID: 2100000, guid: d75739e5b454068488581313a72a8401, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0

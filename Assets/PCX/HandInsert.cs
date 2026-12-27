@@ -10,7 +10,7 @@ internal sealed partial class Rig
     Quaternion displayAngle;
     bool inserting;
     readonly Material slotMaterial=new Material(Resources.Load<Material>("Models/PC/Glass"));
-    public void PreviewPart(Workshop w,int upgradeSlot,bool high,int forcedSlot=-1){
+    public void PreviewPart(Workshop w,int upgradeSlot,bool high,int forcedSlot=-1,PartInfo physical=null){
         foreach(var old in new[]{handPart,slotPart})if(old){
             old.gameObject.SetActive(false);Object.Destroy(old.gameObject);
         }
@@ -23,7 +23,9 @@ internal sealed partial class Rig
             5=>Quaternion.Euler(-18,50,0),
             _=>Quaternion.Euler(-12,21,-8)
         };
-        var source=high&&upgrades[n]?upgrades[n]:parts[n];
+        var picked=physical??w.pick;
+        var source=w.Catalog&&picked!=null&&picked.Index==n?Variant(picked):high&&upgrades[n]?upgrades[n]:parts[n];
+        if(w.Catalog&&source!=parts[n])source.gameObject.SetActive(false);
         slotPart=Object.Instantiate(source,root,false);
         slotPart.name="Slot silhouette";
         slotPart.gameObject.SetActive(true);
@@ -86,7 +88,7 @@ public partial class PCGame
 {
     void InsertSelected(){
         if(!pending||busy)return;
-        if(!game.localPC&&game.Problem(pro)!=""){notice=game.Problem(pro);Draw();return;}
+        if(!game.localPC&&game.Problem(pro)!=""){fx.Play("ui_error");notice=game.Problem(pro);Draw();return;}
         busy=true;
         var animation=rig.Insert();
 #if UNITY_EDITOR
@@ -104,8 +106,8 @@ public partial class PCGame
     void Snap(){
         busy=false;
         if(!game.localPC){Apply();return;}
-        if(caseOpen&&home.Personal.Swap(home,upgradeSlot,pro)){
-            fx.Play("slot_snap");vibration.Pulse(25);
+        if(caseOpen&&(game.pick!=null?home.Personal.Replace(home,game.pick):home.Personal.Swap(home,upgradeSlot,pro))){
+            fx.Play("part_snap");vibration.Pulse(25);
         }
         Changed();
     }

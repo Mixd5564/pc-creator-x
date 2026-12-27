@@ -30,7 +30,7 @@ public partial class PCGame
         bool unlocked=progress.Unlocked(selectedYear);
         Txt("Год старта",L,Y+111,R-L,48,25,muted,1,TextAnchor.MiddleCenter);
         void ChangeYear(int delta){
-            selectedYear=Mathf.Clamp(selectedYear+delta,Workshop.FirstYear,Workshop.LastStartYear);
+            selectedYear=PartCatalog.Years[Mathf.Clamp(System.Array.IndexOf(PartCatalog.Years,selectedYear)+delta,0,5)];
             replaceCareer=false;Draw();
         }
         ActionIcon("Предыдущий год",Symbol.Previous,midX-228,Y+181,78,()=>ChangeYear(-1),false,selectedYear>Workshop.FirstYear);
@@ -47,8 +47,8 @@ public partial class PCGame
                 draft=(AssemblyDifficulty)id;replaceCareer=false;Draw();
             },i==(int)draft,true,21);
         }
-        Txt(Description[(int)draft]+". Оплата одинакова во всех режимах.",L,Y+498,R-L,54,22,blue,1);
-        Txt(replaceCareer?"Текущая карьера будет заменена. Открытые годы сохранятся.":"3 заказа за месяц   /   36 заказов за год",
+        Txt(Description[(int)draft]+"   ·   Стартовый капитал  "+Money(Workshop.Capital(draft)),L,Y+498,R-L,54,22,blue,1);
+        Txt(replaceCareer?"Текущая карьера будет заменена. Открытые годы сохранятся.":"6 заказов и расширение мастерской",
             L,Y+584,R-L-404,81,22,replaceCareer?accentText:muted,1);
         Btn(replaceCareer?"Заменить карьеру":"Начать в "+selectedYear,R-384,Y+584,384,81,()=>{
             if(career.Started&&!replaceCareer){replaceCareer=true;Draw();return;}
@@ -60,8 +60,8 @@ public partial class PCGame
     int inspected=-1;
     bool comparing;
     string Comparison(int index,bool high){
-        var part=PartCatalog.Get(index,high);
-        var other=PartCatalog.Get(index,!high);
+        var part=game.Candidate(index,high);
+        var other=game.Candidate(index,!high);
         if(index==3)return game.RamInfo;
         if(part==other)return part.specLine;
         int price=part.price-other.price,watts=part.Watts-other.Watts;
@@ -100,12 +100,12 @@ public partial class PCGame
     }
     void InstalledInfo(){
         var part=game.Selected(inspected);
-        var info=Btn("",L,Y+111,390,93,()=>{inspected=-1;Draw();});
+        var info=Btn("",L+124,Y+93,355,93,()=>{inspected=-1;Draw();});
         info.name="Установлено";
         PreviewImage(part.Icon,9,7,78,info.transform);
-        Txt("Установлено   /   "+part.tier,99,5,280,27,17,blue,1,TextAnchor.MiddleLeft,info.transform);
-        Txt(inspected==3?part.brand+" "+game.RamTitle(game.choice[3]):part.Title,99,30,279,30,21,white,1,TextAnchor.MiddleLeft,info.transform);
-        Txt(Comparison(inspected,game.choice[inspected]),99,59,277,28,18,muted,1,TextAnchor.MiddleLeft,info.transform);
+        Txt("Установлено   /   "+part.tier,99,5,248,27,17,blue,1,TextAnchor.MiddleLeft,info.transform);
+        Txt(inspected==3?part.brand+" "+game.RamTitle(game.choice[3]):part.Title,99,30,248,30,21,white,1,TextAnchor.MiddleLeft,info.transform);
+        Txt(Comparison(inspected,game.choice[inspected]),99,59,248,28,18,muted,1,TextAnchor.MiddleLeft,info.transform);
     }
     void PartOptions(float y){
         float x=L+(game.localPC?301:240),width=R-x;
@@ -117,6 +117,11 @@ public partial class PCGame
         scroll.viewport=viewport.rectTransform;
         int count=(game.localPC?PartCatalog.HasPro(upgradeSlot):game.HasOption)&&!pending?2:1;
         float stride=Mathf.Clamp(width/2,454,536);
+        int slot=game.localPC?upgradeSlot:game.Part;
+        if(game.Catalog&&LoosePart.Supported(slot)&&!game.legacyOrder){
+            CatalogShelf(scroll,stride,slot);
+            return;
+        }
         int extras=game.localPC&&!pending?8:0;
         scroll.content=Element("Полка",0,0,stride*count+extras*168,165,viewport.transform);
         void CardAt(int index,bool high){
@@ -160,7 +165,7 @@ public partial class PCGame
         var t=button.transform;
         Tile(18,12,116,122,high?0x43325e:0x203851,1,t,13);
         PreviewImage(item.Icon,24,12,104,t);
-        Txt(item.tier.ToUpperInvariant(),17,105,117,25,17,high?0xffbe82:0x93d4ff,2,TextAnchor.MiddleCenter,t);
+        Txt(item.tier.ToUpperInvariant(),17,105,117,25,17,high?0x60a5fa:0x93d4ff,2,TextAnchor.MiddleCenter,t);
         Txt(item.Title,146,11,277,33,21,white,2,TextAnchor.MiddleLeft,t);
         Txt(item.specLine,146,45,277,30,18,muted,1,TextAnchor.MiddleLeft,t);
         Txt("На складе  × "+pc.Available(upgradeSlot,high),146,73,276,24,17,blue,1,TextAnchor.MiddleLeft,t);
@@ -169,7 +174,7 @@ public partial class PCGame
         return button;
     }
     Button Card(bool high){
-        var item=PartCatalog.Get(game.Part,high);
+        var item=game.Candidate(game.Part,high);
         string reason=game.Real&&!game.resale&&!game.Layout.Waiting(game.Part)?"":game.Problem(high);
         var button=Btn("",0,0,407,138,()=>{
             if(pending){comparing=!comparing;Draw();}
@@ -178,8 +183,8 @@ public partial class PCGame
         CardSkin(button.GetComponent<Image>());
         button.name=high?"Деталь 2":"Деталь 1";
         var t=button.transform;
-        int accent=high?0xffab5a:0x79cbff;
-        Tile(17,12,119,120,high?0x463124:0x203851,1,t,14);
+        int accent=high?0x60a5fa:0x79cbff;
+        Tile(17,12,119,120,high?0x243b62:0x203851,1,t,14);
         PreviewImage(item.Icon,24,13,104,t);
         Txt(item.tier.ToUpperInvariant(),18,107,116,24,17,accent,2,TextAnchor.MiddleCenter,t);
         Txt(game.Part==3?item.brand+" "+game.RamTitle(high):item.Title,142,8,253,34,22,white,2,TextAnchor.MiddleLeft,t);
@@ -196,7 +201,7 @@ public partial class PCGame
     void RepairBar(float y){
         bool defect=game.Hint||game.difficulty==AssemblyDifficulty.Standard&&inspected==game.RepairPart&&game.repairIndex==game.Suspect;
         string label=defect?(game.Hint?"Неисправно · ":"Дефект · ")+Workshop.Components[game.Suspect]:game.Symptom;
-        Txt(label,L,y+10,R-L-677,78,22,defect?0xff916c:white,1);
+        Txt(label,L,y+10,R-L-677,78,22,defect?danger:white,1);
         void Select(int d){
             game.repairIndex=(game.repairIndex+d+Workshop.Components.Length)%Workshop.Components.Length;
             inspected=game.RepairPart;notice="";Draw();
@@ -247,7 +252,7 @@ public partial class PCGame
             fingerPos=p;
             if(!busy&&game.CanSpray&&rig.DustHit(p,game)>=0)airGesture=true;
             if(!busy&&!applying&&game.action==AssemblyAction.Paste&&rig.Hit(p)==0){
-                applying=true;amount=0;fx.Play("paste");
+                applying=true;amount=0;fx.Play("paste_apply");
             }
         };
         assemblyTouch.onPinch=scale=>{if(!busy)rig.Adjust(0,scale);};
@@ -259,7 +264,7 @@ public partial class PCGame
             if(pending){if(rig.Hit(p)>=0)InsertSelected();return;}
             if(game.localPC){
                 int slot=rig.Inspect(p);
-                if(slot>=0&&caseOpen){upgradeSlot=slot;notice="";Draw();}
+                if(slot>=0&&caseOpen){rig.FocusSlot(slot);upgradeSlot=slot;notice="";Draw();}
                 return;
             }
             if(!game.Cleaning&&rig.OnScreen(p)){PowerMonitor();return;}
@@ -273,6 +278,7 @@ public partial class PCGame
                     game.repairIndex=hit switch {7=>0,3=>1+rig.InspectedStick,6=>3,5 or 1=>4,_=>game.repairIndex};
                     inspected=hit;notice="";Draw();return;
                 }
+                if(hit>=0&&hit!=inspected&&game.Catalog)rig.FocusSlot(hit);
                 if(hit!=inspected){inspected=hit;Draw();}
                 return;
             }
@@ -292,14 +298,15 @@ public partial class PCGame
         rig.Paste(amount);
         pasteLabel.text=Mathf.RoundToInt(amount*100)+"%   /   Оптимум 60–95%";
         bar.rectTransform.sizeDelta=new Vector2(guideWidth*amount,8);
-        bar.color=C(amount>.98f?0xff5757:amount>=.6f&&amount<=.95f?0x54f794:gold);
+        bar.color=C(amount>.98f?danger:amount>=.6f&&amount<=.95f?good:warning);
     }
     System.Collections.IEnumerator Operate(int index){
         busy=true;
         if(game.Screwing&&!game.Loosening)vibration.Pulse(15);
         else if(game.action==AssemblyAction.OpenLatch||game.action==AssemblyAction.CloseLatch||
                 game.action==AssemblyAction.ReleaseCpu||game.action==AssemblyAction.InstallGlass)vibration.Pulse(25);
-        fx.Play(game.Screwing?"screw":"slot_snap");
+        fx.Play(game.Screwing?"screw_turn":game.Wiring?"cable_plug":
+            game.action is AssemblyAction.InstallGlass or AssemblyAction.RemoveGlass?"panel_click":"part_snap");
         yield return rig.Animate(game,index);
         busy=false;
         int target=game.Wiring?game.wire*2+(game.portSelected?1:0):index;

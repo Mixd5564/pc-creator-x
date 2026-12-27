@@ -132,11 +132,6 @@ public partial class PCGame
         home=game;game=home.PersonalComputer();deskMode=rearMode=true;
         Go(Page.Bench);rig.QuickView(1);
     }
-    void RearButton(float y){
-        Btn("Задние кабели",R-211,y,211,55,()=>{
-            rearMode=true;notice="";pending=false;rig.QuickView(1);Draw();
-        },!OS.AllConnected,true,19);
-    }
     static readonly string[] missingPort={"","Поставьте монитор на этот стол","Поставьте клавиатуру на этот стол","Поставьте мышь на этот стол"};
     void RearUI(){
         var owner=home??game;
@@ -159,7 +154,7 @@ public partial class PCGame
             void Toggle(){
                 if(!available){notice=missingPort[id];Draw();return;}
                 notice="";
-                OS.TogglePort(id);fx.Play(OS.Connected(id)?"cable_plug":"slot_snap");vibration.Pulse(15);Save();Draw();}
+                OS.TogglePort(id);fx.Play(OS.Connected(id)?"cable_plug":"part_snap");vibration.Pulse(15);Save();Draw();}
             var target=ActionIcon("Порт "+i,plugged?Symbol.Check:Symbol.Plus,0,0,50,Toggle,!plugged);
             portTargets[i]=target.GetComponent<RectTransform>();
             Panel(53,24,51,2,plugged?blue:gold,.96f,target.transform);

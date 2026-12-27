@@ -78,6 +78,29 @@ internal sealed partial class Rig
         }
         return labels[i];
     }
+    // Keep the low-detail tower for small modules. Its shell, cooling and GPU
+    // must match what the player installed, including during transport.
+    Transform TowerModel(Transform tower,int pc,string slot,string key,Vector3 position){
+        var previous=tower.Find(slot);
+        if(previous){
+            if(previous.GetChild(0).name==key)return previous.GetChild(0);
+            previous.name="Retired";
+            previous.gameObject.SetActive(false);
+            Object.Destroy(previous.gameObject);
+        }
+        if(key==null)return null;
+        var anchor=new GameObject(slot).transform;
+        anchor.SetParent(tower,false);
+        var obj=Object.Instantiate(Resources.Load<GameObject>("Models/PC/"+key),anchor,false).transform;
+        obj.name=key;
+        obj.localPosition=position*.001f;
+        foreach(var r in obj.GetComponentsInChildren<Renderer>()){
+            var materials=r.sharedMaterials;
+            for(int j=0;j<materials.Length;j++)if(materials[j].name=="RGB")materials[j]=towerLights[pc];
+            r.sharedMaterials=materials;
+        }
+        return obj;
+    }
     void Populate(Transform tower,Workshop w,bool client){
         var config=client?w.choice:w.Personal.parts;
         int n=client&&w.job==0?w.step:9;
@@ -92,6 +115,25 @@ internal sealed partial class Rig
         var id=client?Item.ClientPC:Item.PersonalPC;
         bool open=client?w.openClient||!w.GlassOn:w.Personal.open;
         var panel=tower.Find("GlassPanel");
+        int pc=client?1:0;
+        var chassis=w.Catalog?(client?w.Case:w.Default(9,false)):null;
+        var body=TowerModel(tower,pc,"Shell",chassis?.modelKey,Vector3.zero);
+        Set("Body",!body);
+        if(body){
+            panel.gameObject.SetActive(false);
+            panel=body.Find("GlassPanel");
+        }
+        string ModuleKey(int s)=>w.Catalog&&Installed(s)?(client?w.Selected(s):w.Personal.Installed(s)).modelKey:null;
+        if(TowerModel(tower,pc,"Drive",ModuleKey(4),mounts[4]) is Transform disk){
+            Set("SSD",false);
+            disk.localPosition=(mounts[4]+(chassis.modelKey=="case_office"&&disk.name.StartsWith("drive_")?Vector3.down*32:Vector3.zero))*.001f;
+        }
+        if(TowerModel(tower,pc,"Thermal",ModuleKey(5),mounts[5])){
+            Set("Cooler",false);Set("CoolerPro",false);
+        }
+        if(TowerModel(tower,pc,"Video",gpu?ModuleKey(6):null,mounts[6])){
+            Set("GPU",false);Set("GPUPro",false);
+        }
         bool parked=open&&w.Layout.On(id,1,w);
         panel.gameObject.SetActive(parked||!open&&w.Layout.Held!=id);
         if(parked)PositionPanel(panel,tower,1);
@@ -184,7 +226,7 @@ internal sealed partial class Rig
             SetLayer(ghost,0);
             ghost.name="Placement preview";
             Object.Destroy(ghost.GetComponent<Carryable>());
-            var pane=ghost.Find("GlassPanel");
+            var pane=ghost.Find("Shell")?ghost.Find("Shell").GetChild(0).Find("GlassPanel"):ghost.Find("GlassPanel");
             if(pane)pane.gameObject.SetActive(false);
             foreach(var r in ghost.GetComponentsInChildren<Renderer>(true)){
                 var slots=r.sharedMaterials;
