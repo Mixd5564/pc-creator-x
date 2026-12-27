@@ -53,7 +53,9 @@ internal sealed partial class Rig
     public void RouteCords(Workshop owner,bool editing){
         activeCase=null;rearPanel=editing;
         screenCount=0;
-        if(owner!=null)for(int j=2;j<=3;j++){
+        if(owner!=null&&screens.Length<owner.Layout.Count)System.Array.Resize(ref screens,owner.Layout.Count);
+        if(owner!=null)for(int j=2;j<owner.Layout.Count;j++){
+            if(Carryable.Port((Item)j)!=1)continue;
             var id=(Item)j;
             if(owner.Layout.Present(id,owner))screens[screenCount++]=CableRoute.Screen(owner.Layout.At(id),id);
         }
@@ -67,9 +69,10 @@ internal sealed partial class Rig
             var h=owner.Layout;
             int desk=h.At((Item)pc).Table;
             var disk=pc==0?owner.Personal.disk:owner.os;
-            bool detail=!objects[pc].gameObject.activeSelf;
+            bool detail=!objects[pc].gameObject.activeSelf&&desk<2;
             if(detail)activeCase=root;
-            bool on=desk!=2&&disk.Connected(port);
+            var device=port==0?(Item)pc:h.Nearest(owner,pc,port);
+            bool on=desk<2&&device!=Item.Count&&disk.Connected(port);
             if(!on&&!(editing&&detail)){
                 if(cords[i])cords[i].gameObject.SetActive(false);
                 continue;
@@ -86,15 +89,13 @@ internal sealed partial class Rig
                 mesh.Box(-.2f,0,0,.44f,.153f,port==0?.33f:.266f,0x15181c);
                 mesh.Box(-.47f,0,0,.14f,.114f,.126f,0x15181c);
                 plugs[i]=mesh.Bake("Plug",go.transform,cordMat);
+                plugs[i].localScale=V.one*.6f;
             }
             var cord=cords[i];
             cord.gameObject.SetActive(true);cord.enabled=on;
             plugs[i].GetComponent<Renderer>().sharedMaterial=on?cordMat:teal;
-            var primary=(Item)(port*2+desk);
-            var other=(Item)(port*2+1-desk);
-            var device=h.On(primary,desk,owner)?primary:other;
-            if(port>0&&!h.On(device,desk,owner))cord.enabled=false;
-            endpoints[i]=port==0?new Placement(Garage.Stations[desk].x,0):h.At(device);
+            endpoints[i]=port==0?new Placement(Garage.Stations[desk].x,0):
+                device==Item.Count?default:h.At(device);
             devices[i]=device;
             Bend(i,detail?root:objects[pc].transform);
         }
@@ -102,7 +103,7 @@ internal sealed partial class Rig
     readonly Placement[] endpoints=new Placement[8];
     readonly Item[] devices=new Item[8];
     readonly V[] path=new V[15];
-    readonly Bounds[] screens=new Bounds[2];
+    Bounds[] screens=new Bounds[3];
     int screenCount;
     void Bend(int index,Transform tower){
         var line=cords[index];
@@ -136,7 +137,11 @@ public partial class PCGame
             rearMode=true;notice="";pending=false;rig.QuickView(1);Draw();
         },!OS.AllConnected,true,19);
     }
+    static readonly string[] missingPort={"","Поставьте монитор на этот стол","Поставьте клавиатуру на этот стол","Поставьте мышь на этот стол"};
     void RearUI(){
+        var owner=home??game;
+        int pc=game.localPC?0:1;
+        string missing="";
         rig.shelf=false;rig.viewSpan=.72f;rig.viewCenter=.46f;
         void Close(){
             if(deskMode){Go(Page.Room);return;}
@@ -149,7 +154,12 @@ public partial class PCGame
         for(int i=0;i<4;i++){
             int id=i;
             bool plugged=OS.Connected(i);
-            void Toggle(){OS.TogglePort(id);fx.Play(OS.Connected(id)?"cable_plug":"slot_snap");vibration.Pulse(15);Save();Draw();}
+            bool available=id==0||owner.Layout.Nearest(owner,pc,id)!=Item.Count;
+            if(!available&&missing=="")missing=missingPort[id];
+            void Toggle(){
+                if(!available){notice=missingPort[id];Draw();return;}
+                notice="";
+                OS.TogglePort(id);fx.Play(OS.Connected(id)?"cable_plug":"slot_snap");vibration.Pulse(15);Save();Draw();}
             var target=ActionIcon("Порт "+i,plugged?Symbol.Check:Symbol.Plus,0,0,50,Toggle,!plugged);
             portTargets[i]=target.GetComponent<RectTransform>();
             Panel(53,24,51,2,plugged?blue:gold,.96f,target.transform);
@@ -160,10 +170,10 @@ public partial class PCGame
             b.name=portNames[i];
             Icon(plugged?Symbol.Check:Symbol.Plus,14,24,30,plugged?blue:gold,b.transform);
             Txt(portNames[i],56,6,221,36,21,white,1,TextAnchor.MiddleLeft,b.transform);
-            Txt(plugged?"Подключено":"Подключить",56,42,221,28,17,plugged?blue:gold,1,TextAnchor.MiddleLeft,b.transform);
+            Txt(!available?"Нет на столе":plugged?"Подключено":"Подключить",56,42,221,28,17,plugged?blue:gold,1,TextAnchor.MiddleLeft,b.transform);
         }
         BarSurface(Y+595,H-Y-595);
-        Txt(!OS.Connected(0)?PowerHint:!OS.Signal?"Нет сигнала · Подключите HDMI/DP":
+        Txt(notice!=""?notice:missing!=""?missing:!OS.Connected(0)?PowerHint:!OS.Signal?"Нет сигнала · Подключите HDMI/DP":
             !OS.InputReady?"Подключите клавиатуру и мышь":"Все кабели подключены",L,Y+615,R-L-293,70,23,white,1);
         Btn("Готово",R-245,Y+619,245,65,Close,true);
     }
@@ -183,10 +193,10 @@ public static class CableRoute
     public const float Edge=4.37f;
     const float Back=4.48f;
     public static Bounds Screen(Placement placement,Item id){
-        bool large=id==Item.Display;
-        V size=large?new V(7.1f,4.2f,.66f):new V(3.14f,1.97f,.38f);
+        bool large=Carryable.Kind(id)!=Item.TestDisplay;
+        V size=large?new V(7.1f,4.2f,.66f):new V(3.32f,2.14f,.5f)*Carryable.Scale(id);
         if(placement.turn%2!=0)size=new V(size.z,size.y,size.x);
-        return new Bounds(placement.Position+V.up*(large?3.34f:1.95f),size);
+        return new Bounds(placement.Position+V.up*(large?3.34f:1.95f*Carryable.Scale(id)),size);
     }
     public static void ClearScreen(V[] p,Bounds screen){
         // Keep the drop on the chassis side until it is below the movable display.
@@ -202,7 +212,7 @@ public static class CableRoute
         }
     }
     public static void Trace(V[] p,int port,V start,V right,Placement device,Item item){
-        p[0]=start;p[1]=start-right*.49f;
+        p[0]=start;p[1]=start-right*.295f;
         V drop=p[1];
         if(port==0){
             float x=p[1].x;
@@ -216,8 +226,9 @@ public static class CableRoute
             return;
         }
         V rear=device.Rotation*V.forward;
-        V end=device.Position+(port==1?V.up*1.35f+rear*.34f:V.up*.13f+rear*(Carryable.Size(item).z*.49f));
-        float low=port==1?.44f:.09f+.035f*(port-2);
+        var socket=Carryable.Kind(item)==Item.TestDisplay?V.up*2.15f+rear*.42f:V.up*2.66f+rear*.66f;
+        V end=device.Position+(port==1?socket:V.up*.13f+rear*(Carryable.Size(item).z*.49f));
+        float low=port==1?.44f:.15f+.065f*(port-2);
         // Keep the entire desk crossing below the lower bezel. Rise only behind the stand.
         p[2]=drop+V.forward*.10f;
         p[3]=new V(drop.x,Mathf.Lerp(drop.y,low,.57f),drop.z+.24f);
@@ -225,13 +236,14 @@ public static class CableRoute
         V lane=new V(drop.x,low,Mathf.Min(Back,drop.z+.83f));
         V approach=end+rear*(port==1?.51f:.38f);
         approach.y=low;
-        float back=port==1?Mathf.Max(lane.z,approach.z)+.68f:Back;
-        V left=new V(lane.x,low,Mathf.Min(Back,back));
-        V rightBend=new V(approach.x,low,left.z);
-        for(int j=0;j<=7;j++){
-            float u=j/7f,v=1-u;
-            p[5+j]=v*v*v*lane+3*v*v*u*left+3*v*u*u*rightBend+u*u*u*approach;
-        }
+        // Bend once behind the tower, follow the back edge, then approach from behind the device.
+        float back=Edge-.22f;
+        p[5]=lane;
+        p[6]=new V(lane.x,low,back-.28f);
+        p[7]=new V(lane.x,low,back);
+        for(int j=1;j<=3;j++)p[7+j]=new V(Mathf.Lerp(lane.x,approach.x,j/3f),low,back);
+        p[11]=new V(approach.x,low,Mathf.Lerp(back,approach.z,.6f));
+        p[12]=approach;
         p[13]=V.Lerp(approach,end,.5f)+rear*.09f;
         p[14]=end;
     }

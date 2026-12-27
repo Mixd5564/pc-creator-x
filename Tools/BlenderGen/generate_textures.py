@@ -225,3 +225,148 @@ for slot,values in enumerate([
     ("Видеокарта","GPU","#bf9aff"),("Блок питания","PSU","#ff7678"),
     ("Кабели питания","KIT","#f39bc7")]):
     package(slot,*values)
+
+# The caps and legends use the same physical layout, mapped into a square atlas.
+sys.path.insert(0,str(Path(__file__).parent))
+from generate_parts import keys
+atlas=Image.new('RGBA',(2048,2048),(24,33,45,200))
+draw=ImageDraw.Draw(atlas)
+for text,cx,cz,w,d in keys():
+    u,v=(1024+cx*2048/464,1024-cz*2048/464)
+    color='#ea682c' if text in ('ESC','ENTER','ENT',' ') else '#384b60' if len(text)>1 or cz>50 else '#243445'
+    draw.rectangle((u-w*2.2,v-d*2.2,u+w*2.2,v+d*2.2),color)
+    face=ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf',min(36,int((w-3)*6/len(text))))
+    draw.text((u,v),text,font=face,fill='#eff6fa',anchor='mm')
+caps=np.asarray(atlas.resize((512,512),Image.Resampling.LANCZOS)).copy()
+caps[:,:,3]=np.clip(190+grain*5,0,255)
+save('keycaps',caps)
+normal('keycaps_normal',grain*.014)
+weave=np.sin(x*np.pi/2)*np.cos(y*np.pi/2)
+surface('linen',[46,115,126],grain*6+weave*15+noise(37,34)*3,weave*.14+grain*.025)
+surface('ash',[198,143,91],wood*.72+grain*2,wood*.007)
+surface('enamel',[200,211,202],grain*.8+noise(4,512)*1.6,grain*.009)
+# A dusk landscape for the TV.
+sky=np.stack([52+.47*y,43+.19*y,107+.08*y],2)
+sky[(x-346)**2+((y-214)*.56)**2<43**2]=[255,226,147]
+for i,rgb in enumerate([[144,72,109],[87,58,98],[42,46,80],[19,31,53]]):
+    ridge=251+i*56+noise(9+i*3,1)*32+noise(64,1)*6
+    sky[y>ridge]=rgb
+save('sunset',sky)
+
+# The print uses a warm evening palette and its own UV island above the sofa.
+poster=Image.new("RGB",(512,512),"#f3d9b2")
+art=ImageDraw.Draw(poster)
+art.ellipse((227,60,393,294),fill="#ed8149")
+for j,color in enumerate(("#c68566","#7c6668","#38626b","#204455")):
+    ridge=[(a,int(221+j*58+48*np.sin(a*.013+j*3)+23*np.cos(a*.023+j))) for a in range(513)]
+    art.polygon([(0,512),*ridge,(512,512)],color)
+for a in (41,68,124,443,471):
+    base=432+int(21*np.sin(a))
+    for j in range(3):
+        b=base-140+j*34
+        art.polygon([(a,b),(a-22-j*4,b+84),(a+22+j*4,b+84)],'#142f3b')
+art.rectangle((8,8,503,503),outline='#ead4aa',width=9)
+save('landscape',np.asarray(poster))
+skin=grain*.9+noise(24,22)*1.6+noise(6,7)*2.1
+# Soft circulation at thumb and knuckles. The UV coordinates are mirrored across the grip.
+def flush(u,v,w,h):
+    return np.exp(-((x/n-u)/w)**2-((1-y/n-v)/h)**2)
+warm=flush(.36,.66,.119,.052)+flush(.59,.68,.094,.116)+flush(.59,.767,.09,.08)
+crease=flush(.476,.598,.045,.02)+flush(.64,.41,.13,.009)
+tone=tint([208,146,111],skin+noise(4,4)*2)+warm[:,:,None]*[12,-4,-1]-crease[:,:,None]*[7,10,9]
+for k in range(3):
+    q=(.66+.16*(x/n-.37)+k*.006)
+    line=np.exp(-((y/n-1+q)*470)**2)*flush(.376,.66,.023,.04)
+    tone-=line[:,:,None]*[19,23,21]
+save('skin',np.dstack((tone,137+grain*4)))
+normal('skin_normal',grain*.013+noise(170,170)*.019)
+
+# Etched nickel lid and printed flash label. Keep glyphs in the albedo; scuff normals stay subtle.
+lid=Image.fromarray(np.uint8(np.clip(tint([197,205,209],grain*2+noise(6,512)*2),0,255)))
+def etch(sheet,x,y,text,size,color='#35404a',weight=700):
+    face=ImageFont.truetype(str(root/f"Assets/PCX/Resources/Exo{weight}.ttf"),size)
+    ImageDraw.Draw(sheet).text((x,y),text,font=face,fill=color,anchor="lt")
+etch(lid,60,78,"ORION",74)
+etch(lid,64,178,"X6   5600",48)
+etch(lid,65,254,"3.60 GHz   /   6 CORE",29)
+etch(lid,65,300,"PCX-06   •   0552",25,weight=500)
+ink=ImageDraw.Draw(lid)
+for i in range(63):
+    if (i*37%11)<7:ink.rectangle((66+i*4,373,67+i*4,414),'#536172')
+for i in range(15):
+    for j in range(15):
+        if (i*i+j*7+i*j)%17<8:ink.rectangle((361+6*i,333+6*j,366+6*i,338+6*j),'#35404a')
+save('ihs',np.asarray(lid))
+tag=Image.new('RGB',(512,146),'#e1e9e9')
+ImageDraw.Draw(tag).rectangle((0,0,124,145),'#e36422')
+etch(tag,10,26,'M.2',50,'#ffffff')
+etch(tag,12,88,'NVMe',31,'#ffffff')
+etch(tag,147,15,'VECTOR   /   1 TB',37)
+etch(tag,149,67,'PCIe   GEN4    ×4',21)
+for i in range(77):
+    if i*3%11<8:ImageDraw.Draw(tag).rectangle((148+i*4,102,149+i*4,130),'#182639')
+save('flash_label',np.asarray(tag.resize((512,512))))
+
+# Three self-lit television channels, authored at the display aspect ratio.
+tv=out/'TV'
+tv.mkdir(exist_ok=True)
+def lettering(art,pos,text,size,color):
+    art.text(pos,text,font=ImageFont.truetype(str(root/'Assets/PCX/Resources/Exo700.ttf'),size),fill=color,anchor="lt")
+Image.fromarray(np.uint8(np.clip(sky,0,255))).resize((512,256),Image.Resampling.LANCZOS).save(tv/'dusk.png')
+chip=Image.new('RGB',(512,256),'#091b32')
+art=ImageDraw.Draw(chip)
+for i in range(30):
+    a=9*i
+    art.line([(512,a),(455,a),(408,a-47),(310,a-47)],fill='#135263',width=2)
+    art.ellipse((432,a-26,436,a-22),fill='#54a5c9')
+for r,color in [(81,'#143956'),(70,'#299794'),(63,'#071728'),(52,'#1c344d'),(46,'#ff9944'),(41,'#152438')]:
+    art.rounded_rectangle((380-r,122-r,380+r,122+r),radius=10,fill=color)
+for i in range(-5,6):
+    for s in [-1,1]:
+        art.line((380+i*10,122+s*65,380+i*10,122+s*92),fill='#71dbc2',width=4)
+        art.line((380+s*65,122+i*10,380+s*92,122+i*10),fill='#71dbc2',width=4)
+lettering(art,(351,111),'PCX',26,'#edfaff')
+lettering(art,(24,37),'02   /   ТЕХНО',20,'#5de3cc')
+lettering(art,(21,76),'ЖЕЛЕЗО',54,'#eff8ff')
+lettering(art,(25,151),'ЧТО ВНУТРИ ПРОЦЕССОРА',16,'#bed2ea')
+art.rectangle((23,203,280,208),fill='#265475')
+art.rectangle((23,203,168,208),fill='#f88539')
+chip.save(tv/'hardware.png')
+city=Image.new('RGB',(512,256))
+art=ImageDraw.Draw(city)
+for i in range(256):
+    t=min(1,i/175)
+    art.line((0,i,512,i),fill=(int(13+101*t*t),int(18+47*t),int(56+83*t)))
+for i in range(110):
+    u,v=rng.integers(512),rng.integers(125)
+    art.point((int(u),int(v)),fill='#e9feff')
+art.ellipse((327,26,393,92),fill='#d5efff')
+for layer in range(3):
+    u=-10
+    while u<512:
+        width=int(rng.integers(17,48))
+        v=int(rng.integers(34+38*layer,130+35*layer))
+        art.rectangle((u,v,u+width,222),fill=['#333365','#1a2050','#0c1530'][layer])
+        art.line((u,v,u+width,v),fill=['#9c7bc8','#358da0','#444074'][layer])
+        if rng.random()<.25:
+            art.line((u+8,v-16,u+8,v),fill='#263358',width=2)
+            art.point((u+8,v-16),fill='#ff536e')
+        for a in range(u+4,u+width-4,6):
+            for b in range(v+4,219,8):
+                if rng.random()<.43:
+                    art.rectangle((a,b,a+2,b+3),fill=['#52bdca','#ffb367','#9869b4'][int(rng.integers(3))])
+        u+=width+2
+for i in range(222,256):
+    for j in range(512):
+        rgb=city.getpixel(((j+int(rng.integers(-5,6)))%512,221-(i-222)*2))
+        city.putpixel((j,i),tuple(int(k*.74) for k in rgb))
+city.save(tv/'night.png')
+
+# Irregular carbon residue, blistered copper and a soft halo.
+yy,xx=np.mgrid[-1:1:512j,-1:1:512j]
+soot=noise(63,63)*.06+noise(17,21)*.07+noise(7,7)*.09
+dist=np.sqrt(xx**2+yy**2)+soot+grain*.022
+edge=np.exp(-((dist-.46)/.15)**2)
+alpha=np.clip((.87-dist)*2.1,0,1)*np.clip((1-xx*xx-yy*yy)*5,0,1)
+ash=np.clip(19+grain*6+noise(32,32)*7,4,50)
+Image.fromarray(np.uint8(np.dstack((ash+edge*116,ash+edge*42,ash+edge*8,alpha*255)))).save(out/'scorch.png')

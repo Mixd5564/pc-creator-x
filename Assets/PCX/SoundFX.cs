@@ -3,9 +3,10 @@ using System.Collections.Generic;
 
 public sealed class SoundFX
 {
-    public static readonly string[] Names={"screw","slot_snap","paste","air_spray","post_ok","post_err","fan_hum","ui_tap","order_done","garage_radio","box_open","cable_plug"};
+    public static readonly string[] Names={"screw","slot_snap","paste","air_spray","post_ok","post_err","fan_hum","ui_tap","order_done","garage_radio","box_open","cable_plug","switch_click",
+        "kettle_boil","microwave_ding","microwave_hum","courier_bell","sip","discard"};
     readonly Dictionary<string,AudioClip> clips=new Dictionary<string,AudioClip>();
-    readonly AudioSource shot,air,fan,music;
+    readonly AudioSource shot,air,fan,music,gate;
 
     public SoundFX(GameObject host){
         AudioSource Source(bool loop){
@@ -15,6 +16,12 @@ public sealed class SoundFX
             return source;
         }
         foreach(string name in Names)clips.Add(name,Resources.Load<AudioClip>("Audio/"+name));
+        gate=new GameObject("Courier at gate").AddComponent<AudioSource>();
+        gate.transform.SetParent(host.transform,false);
+        gate.transform.position=new Vector3(37,3,-28);
+        gate.spatialBlend=.75f;gate.minDistance=10;gate.maxDistance=95;
+        gate.rolloffMode=AudioRolloffMode.Linear;
+        gate.clip=clips["courier_bell"];gate.playOnAwake=false;
         shot=Source(false);air=Source(true);fan=Source(true);
         music=Source(true);music.clip=clips["garage_radio"];music.volume=.28f;
         fan.pitch=.84f;fan.volume=.34f;
@@ -22,14 +29,15 @@ public sealed class SoundFX
     }
     public bool Muted=>shot.mute;
     public void Mute(bool muted){
-        shot.mute=air.mute=fan.mute=music.mute=muted;
-        if(muted){shot.Stop();Loops(false,false);}
+        shot.mute=air.mute=fan.mute=music.mute=gate.mute=muted;
+        if(muted){gate.Stop();shot.Stop();Loops(false,false);}
     }
     public void Relay(){
         if(Muted||!Application.isPlaying)return;
         shot.pitch=.42f;shot.PlayOneShot(clips["slot_snap"],.64f);
     }
     public void Play(string name){
+        if(name=="courier_bell"){if(!Muted&&Application.isPlaying)gate.Play();return;}
         shot.pitch=1;
         if(!Muted&&Application.isPlaying)shot.PlayOneShot(clips[name]);
     }

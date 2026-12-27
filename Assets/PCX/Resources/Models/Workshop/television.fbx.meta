@@ -1,9 +1,24 @@
 fileFormatVersion: 2
-guid: e541b81adcac1784895fc84099d948a3
+guid: 84852de55c92a9047bcaa6808fab9748
 ModelImporter:
   serializedVersion: 24600
   internalIDToNameTable: []
   externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Amber
+    second: {fileID: 2100000, guid: ff13819af94f43f4f96392ece6c5c6c4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ash
+    second: {fileID: 2100000, guid: 904b0be7b4b79ec4a9a2ecd544680ae7, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Enamel
+    second: {fileID: 2100000, guid: 51e29cb2b1d21d34cb32dad6e3311a03, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -12,13 +27,23 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
-      name: ScreenBlue
-    second: {fileID: 2100000, guid: 150868d33719a9c46a3e668a02211ca3, type: 2}
+      name: RGB
+    second: {fileID: 2100000, guid: 2fc7f7858a4de2a4c9226306b2fbaa71, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
       name: Steel
     second: {fileID: 2100000, guid: d75739e5b454068488581313a72a8401, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Sunset
+    second: {fileID: 2100000, guid: ae70f3595bb8abc418d748ee46f59268, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Teal
+    second: {fileID: 2100000, guid: 1585e5078388a4940ae92120c526df11, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0

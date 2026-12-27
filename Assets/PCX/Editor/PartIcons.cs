@@ -40,12 +40,17 @@ public static class PartIcons
             RenderSettings.sun=key;
             RenderSettings.ambientMode=AmbientMode.Flat;
             RenderSettings.ambientLight=new Color(.73f,.8f,.93f);
-            foreach(var prefab in Resources.LoadAll<GameObject>("Models/PC")){
+            var models=new System.Collections.Generic.List<GameObject>(Resources.LoadAll<GameObject>("Models/PC"));
+            foreach(var id in Hands.Catalog)models.Add(Resources.Load<GameObject>("Models/Workshop/"+Carryable.Models[Carryable.Base(id)]));
+            foreach(var prefab in models){
                 var obj=Object.Instantiate(prefab);
                 string id=prefab.name;
                 foreach(var t in obj.GetComponentsInChildren<Transform>())t.gameObject.layer=layer;
                 // Present the broad face and connectors, including the underside of GPUs.
                 var view=Quaternion.Euler(24,-32,0);
+                if(id.Contains("keyboard"))view=Quaternion.Euler(53,-18,0);
+                if(id.Contains("mouse"))view=Quaternion.Euler(48,-29,0);
+                if(id.Contains("monitor"))view=Quaternion.Euler(12,-23,0);
                 if(id.StartsWith("gpu"))view=Quaternion.Euler(-60,-22,0);
                 if(id.StartsWith("ram"))view=Quaternion.Euler(10,-63,68);
                 if(id.StartsWith("psu"))view=Quaternion.Euler(23,36,0);

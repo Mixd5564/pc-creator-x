@@ -17,12 +17,21 @@ public partial class Workshop
     public int Steps => Cleanup?2:Repair?1:job==0?9:job==4?1:job==3?4:3;
     public bool Ready => Cleanup?os.emptied&&os.cleanupPassed:Cleaning?DustReady:job==2?os.RequiredCount==3:job==3?os.Clean:step>=Steps&&action==AssemblyAction.Select;
     public int CompletedSteps=>Cleanup?(os.cleanupPassed?2:os.emptied?1:0):job==2?os.RequiredCount:job==3?(os.Clean?4:os.scanned?1:0):step;
-    // A workday consists of three order slots.
-    public string WorkTime=>new[]{"09:00","12:00","15:00"}[done%3];
+    // Older saves start at slot done % 3. Rest starts a fresh shift without completing orders.
+    [UnityEngine.SerializeField] int shiftStart,orderDay;
+    int Shift=>(done-shiftStart)%3;
+    public int MailJob(int row)=>(row+day-1)%Jobs.Length;
+    public void Rest(){
+        if(job>=0&&orderDay==0)orderDay=day;
+        if(!sandbox)balance-=Daily;
+        shiftStart=done;
+        day++;
+    }
+    public string WorkTime=>Hour.ToString("00")+":00";
     public int Salary => workers*45;
     public int Daily => Rent[room]+Salary+(debt>0?15:0);
-    public int Upkeep => (done+1)%3==0?Daily:0;
-    public bool Premium => !resale&&!sandbox&&day%2==0;
+    public int Upkeep => Shift==2?Daily:0;
+    public bool Premium => !resale&&!sandbox&&(job>=0&&orderDay>0?orderDay:day)%2==0;
     public int Fee(int id) => id==6?155+10*room:id==5?380+60*(int)(Repair?breakdown:NextFault): new[]{1150,125,155,205,510}[id]+room*90+workers*35+
         (Premium?(id==0?810:id==4?660:0):0);
     public PartInfo Selected(int slot)=>localPC?Personal.Installed(slot):PartCatalog.Get(slot,choice[slot]);
@@ -34,7 +43,9 @@ public partial class Workshop
     public int Cost(bool high)=>sandbox?0:Price(high);
     public bool HasOption => Hardware&&step<Steps&&PartCatalog.HasPro(Part);
     public string Problem(bool high){
+        if(missing!=0)return "Верните снятые детали";
         if(!Hardware||step>=Steps)return "";
+        if(Layout.Issued(Part))return "Установите деталь из рук";
         if(resale&&Layout.Bench(this)!=1)return "Нужен верстак";
         if(job==0&&Layout.Waiting(Part))return "В коробке";
         var candidate=PartCatalog.Get(Part,high);
@@ -47,6 +58,7 @@ public partial class Workshop
     }
     public void StartJob(int type){
         if(job>=0||type<0||type>6||!Layout.Receive(this))return;
+        orderDay=0;
         if(type==0&&!sandbox){
             job=type;
             bool delivered=Layout.Supply(this);
@@ -56,10 +68,12 @@ public partial class Workshop
         BeginJob(type);
     }
     void BeginJob(int type){
+        missing=fromStock=0;openClient=false;
         resale=checkedForTransport=false;
         sticks=2;cableColor=0;
         job=type;spent=step=0;choice=new bool[9];os=null;RestoreOS();ResetAssembly();if(Repair)InitRepair();if(Cleaning)StartDust();
         if(!sandbox)os.Disconnect();
+        Layout.SyncPorts(this,true);
     }
     public bool Fit(bool high=false){
         if(job<0||Repair||Cleaning||Service||Ready||action!=AssemblyAction.Select||Problem(high)!="")return false;
@@ -78,7 +92,9 @@ public partial class Workshop
     }
     public void Cancel(){
         if(job<0)return;
-        Layout.ClearIssued();
+        Layout.ClearIssued();Layout.ClearClient();
+        for(int s=0;s<8;s++)if((fromStock&(1<<s))!=0)ReturnStock(s);
+        missing=0;openClient=false;
         if(resale){
             for(int i=0;i<step;i++)MoveStock(i,choice[i],1);
             resale=false;
@@ -89,9 +105,11 @@ public partial class Workshop
     public int Complete(){
         if(!CanHandOver)throw new InvalidOperationException();
         int received=Fee(job)-Upkeep;
+        if(Repair&&RepairPart!=5)Layout.Scrap(this,RepairPart);
         balance+=received;
         int net=received-spent;
-        if(++done%3==0) day++;
+        done++;
+        if(Shift==0)day++;
         checkedForTransport=false;job=-1;spent=step=0;os=null;return net;
     }
     public bool Invest(){

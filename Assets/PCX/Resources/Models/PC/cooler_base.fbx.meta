@@ -12,6 +12,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Amber
+    second: {fileID: 2100000, guid: ff13819af94f43f4f96392ece6c5c6c4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Carbon
     second: {fileID: 2100000, guid: 281fd914cb308824898f5d9ef8388b3f, type: 2}
   - first:

@@ -1,13 +1,13 @@
-param([string]$Editor='C:\Program Files\Unity\Hub\Editor\6000.7.1f1\Editor\Unity.exe')
+﻿param([string]$Editor='C:\Program Files\Unity\Hub\Editor\6000.7.1f1\Editor\Unity.exe')
 $ErrorActionPreference='Stop'
 $sdk=Join-Path (Split-Path $Editor) 'Data\PlaybackEngines\AndroidPlayer'
 $env:JAVA_HOME=Join-Path $sdk 'OpenJDK'
 $tools=Join-Path $sdk 'SDK\build-tools\36.0.0'
 $key=Join-Path $PSScriptRoot 'Signing\pc-creator-x.p12'
 $secret=Join-Path $PSScriptRoot 'Signing\release.dpapi'
-$inputApk=Join-Path $PSScriptRoot 'Builds\PC-Creator-X-0.5.0.apk'
+$inputApk=Join-Path $PSScriptRoot 'Builds\PC-Creator-X-0.6.0.apk'
 $outDir=Join-Path $PSScriptRoot 'Builds\Release'
-$out=Join-Path $outDir 'pc-creator-x-0.5.0.apk'
+$out=Join-Path $outDir 'pc-creator-x-0.6.0.apk'
 if (!(Test-Path -LiteralPath $key) -or !(Test-Path -LiteralPath $secret)) {
     throw 'Missing original local release key. Do not generate a replacement for updates.'
 }

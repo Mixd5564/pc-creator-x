@@ -216,7 +216,7 @@ public static class Checks
         Debug.Log("PASS dust, glass, 95% threshold, save and delivery in all modes");
     }
     static void SoundRules(){
-        Check(SoundFX.Names.Length==12&&Array.IndexOf(SoundFX.Names,"box_open")>=0&&
+        Check(SoundFX.Names.Length==19&&Array.IndexOf(SoundFX.Names,"switch_click")>=0&&Array.IndexOf(SoundFX.Names,"box_open")>=0&&
             Array.IndexOf(SoundFX.Names,"cable_plug")>=0,"effect list");
         foreach(string name in SoundFX.Names){
             var clip=Resources.Load<AudioClip>("Audio/"+name);
@@ -244,7 +244,7 @@ public static class Checks
                     Check(source.mute==muted&&!source.isPlaying,"mute and stop loops");
             }
         }finally{UnityEngine.Object.DestroyImmediate(host);}
-        Debug.Log("PASS 12 mono WAV clips and mute");
+        Debug.Log("PASS 13 mono WAV clips and mute");
     }
     static void WinOSRules(){
         foreach(var (year,version) in new[]{(2008,7),(2011,7),(2012,8),(2013,8),(2014,8),(2015,10),(2018,10),(2020,10),(2021,11),(2024,11),(2026,11)}){
@@ -264,10 +264,18 @@ public static class Checks
         }
         Debug.Log("PASS WinOS boundaries, Android wallpapers and desktop windows");
     }
+    static void TransferKit(Workshop w,Item monitor=Item.Display,Item keyboard=Item.Keyboard,Item mouse=Item.Mouse){
+        var h=w.Layout;
+        void Move(Item id,float x,float z){
+            if(!h.On(id,1,w))Check(h.Take(id,w)&&h.Place(w,x,z),"transfer "+id);
+        }
+        Move(monitor,-2.95f,.95f);Move(keyboard,-3.1f,-2.14f);Move(mouse,.3f,-2.14f);
+    }
     static void StartAtBench(Workshop w,int job){
         w.StartJob(job);
         var h=w.Layout;
-        Check(w.job==job&&h.Take(Item.ClientPC,w)&&h.Place(w,0,0),"place client PC");
+        Check(w.job==job&&h.Take(Item.ClientPC,w)&&h.Place(w,3.55f,0),"place client PC");
+        TransferKit(w);
         if(w.Manual)for(int i=0;i<4;i++)w.os.TogglePort(i);
         if(job==0){
             if(w.Manual){
@@ -289,7 +297,8 @@ public static class Checks
             Check(Array.FindAll(h.boxes,b=>b.packed).Length==7&&h.Waiting(0)&&!w.Fit(),"issued parts");
             for(int i=0;i<h.boxes.Length;i++)if(h.boxes[i].packed)
                 Check(h.Valid((Item)(i+8),h.boxes[i].position,w),"box collision");
-            Check(h.Take(Item.ClientPC,w)&&h.Place(w,0,0),"case transfer");
+            Check(h.Take(Item.ClientPC,w)&&h.Place(w,3.55f,0),"case transfer");
+            TransferKit(w);
             if(w.Manual){
                 Check(!h.UnpackAll(w)&&!w.os.Power(w)&&!w.os.Powered&&w.os.fault=="AC DISCONNECTED","manual AC");
                 w.os.TogglePort(0);w.os.Power(w);
@@ -327,10 +336,13 @@ public static class Checks
         IndicatorRules();
         var points=new Vector3[15];
         var layout=new Hands();
+        layout.items[(int)Item.TestDisplay]=new Placement(-2.95f,.95f);
+        layout.items[(int)Item.TestKeyboard]=new Placement(-3.1f,-2.14f);
+        layout.items[(int)Item.TestMouse]=new Placement(.3f,-2.14f);
         for(int desk=0;desk<2;desk++){
             var monitor=layout.At((Item)(2+desk));
             var bezel=CableRoute.Screen(monitor,(Item)(2+desk));
-            var pc=desk==0?layout.At(Item.PersonalPC).Position:new Vector3(0,.06f,0);
+            var pc=desk==0?layout.At(Item.PersonalPC).Position:new Vector3(3.55f,.06f,0);
             foreach(float angle in new[]{0,13,-67,44}){
                 var rot=Quaternion.Euler(0,angle,0);
                 for(int port=0;port<4;port++){
@@ -351,7 +363,8 @@ public static class Checks
             }
         }
         foreach(int turn in new[]{0,1,2,3}){
-            var display=new Placement(turn%2==0?-3.96f:-2.98f,.48f,turn);
+            var size=Carryable.Size(Item.TestDisplay);
+            var display=new Placement(-2.31f-(turn%2==0?size.x:size.z)*.5f,.48f,turn);
             var screen=CableRoute.Screen(display,Item.TestDisplay);
             CableRoute.Trace(points,3,CableRoute.Ports[3],Vector3.right,layout.At(Item.TestMouse),Item.TestMouse);
             CableRoute.ClearScreen(points,screen);
@@ -378,7 +391,7 @@ public static class Checks
                 Check(w.Personal.Buy(w,i,false),"retail purchase "+i);
                 UnpackOne(w,0);
             }
-            Check(w.Layout.Take(Item.ClientPC,w)&&w.Layout.Place(w,0,0),"retail on bench");
+            Check(w.Layout.Take(Item.ClientPC,w)&&w.Layout.Place(w,3.55f,0),"retail on bench");
             if(w.Manual)for(int i=0;i<4;i++)w.os.TogglePort(i);
             int after=w.balance;
             for(int guard=0;!w.Ready&&guard<80;guard++){
@@ -410,7 +423,7 @@ public static class Checks
         var w=new Workshop();
         var h=w.Layout;
         Check(h.Bench(w)==-1&&!h.Present(Item.ClientPC,w)&&h.Office(w),"empty workbench");
-        for(int i=0;i<8;i++)if(i!=1)Check(h.Valid((Item)i,h.items[i],w),"initial placement "+i);
+        for(int i=0;i<8;i++)if(h.Present((Item)i,w))Check(h.Valid((Item)i,h.items[i],w),"initial placement "+i);
         var pc=w.PersonalComputer();
         var os=pc.os;
         Check(pc.Selected(1).year==2008&&os.Power(pc)&&os.Boot(),"personal PC");
@@ -432,7 +445,7 @@ public static class Checks
             var old=h.At(item);
             Check(h.Take(item,w)&&h.Place(w,14,0)&&h.Take(item,w)&&h.Place(w,old.x,old.z),"move "+item);
         }
-        Check(h.Take(Item.TestMouse,w),"pick test mouse");
+        Check(h.Buy(w,2)&&h.Take(Item.TestMouse,w),"pick purchased mouse");
         h.Rotate();Check(h.Place(w,14,0),"rotated mouse");
         w.StartJob(2);
         Check(w.job==2&&h.On(Item.ClientPC,2,w)&&h.Valid(Item.ClientPC,h.At(Item.ClientPC),w),"intake");
@@ -525,7 +538,7 @@ public static class Checks
             w.Undo();Check(w.balance==cash,"kit refund");w.CycleRam();
         }
         long bytes=0;
-        int maps=0;long packaging=0;
+        int maps=0;long packaging=0,interior=0,character=0;
         foreach(string guid in AssetDatabase.FindAssets("t:Texture2D",new[]{"Assets/PCX/Resources/Textures"})){
             string path=AssetDatabase.GUIDToAssetPath(guid);
             if(path.Contains("/OS/"))continue;
@@ -533,11 +546,14 @@ public static class Checks
             t.GetSourceTextureWidthAndHeight(out int width,out int height);
             var android=t.GetPlatformTextureSettings("Android");
             bool rgb=android.format==TextureImporterFormat.ETC2_RGB4;
-            Check(width==512&&height==512&&t.mipmapEnabled&&!t.isReadable&&android.overridden&&android.maxTextureSize==512&&
+            Check(width==512&&height==(path.Contains("/TV/")?256:512)&&t.mipmapEnabled&&!t.isReadable&&android.overridden&&android.maxTextureSize==512&&
                 (rgb||android.format==TextureImporterFormat.ETC2_RGBA8),path);
             long cost=0;
-            for(int size=512;size>0;size/=2)cost+=Math.Max(4,size)*Math.Max(4,size)/(rgb?2:1);
+            for(int size=512;size>0;size/=2)cost+=Math.Max(4,size)*Math.Max(4,size*height/width)/(rgb?2:1);
             if(path.Contains("/delivery"))packaging+=cost;
+            else if(path.Contains("/skin")||path.EndsWith("/landscape.png"))character+=cost;
+            else if(path.Contains("/linen")||path.Contains("/enamel")||path.Contains("/ash")||
+                path.Contains("/keycaps")||path.EndsWith("/sunset.png"))interior+=cost;
             else bytes+=cost;
             maps++;
         }
@@ -546,14 +562,14 @@ public static class Checks
             Check(surface&&surface.IsKeywordEnabled("_NORMALMAP")&&surface.GetTexture("_BumpMap")&&
                 (id!="PCB"||surface.GetTexture("_BaseMap")),id);
         }
-        Check(maps==34&&bytes<8*1024*1024&&packaging>0&&packaging<1600*1024,"ETC2 budget");
-        foreach(string id in new[]{"Oak","Mat","Floor","Wall","Peg","PSULabel"}){
+        Check(maps==52&&character>0&&character<1024*1024&&bytes<8*1024*1024&&interior>0&&interior<3*1024*1024&&packaging>0&&packaging<1600*1024,"ETC2 budget");
+        foreach(string id in new[]{"Oak","Mat","Floor","Wall","Peg","Keys","Skin","Linen","Ash","Enamel","PSULabel"}){
             var mat=Resources.Load<Material>("Models/Workshop/"+id);
             Check(mat&&mat.GetTexture("_BaseMap")&&(id=="PSULabel"||
                 mat.GetTexture("_BumpMap")&&mat.IsKeywordEnabled("_NORMALMAP")&&
                 mat.IsKeywordEnabled("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A")),id);
         }
-        Debug.Log($"PASS {maps} ETC2 maps including mipmaps {bytes+packaging} bytes, packaging {packaging} bytes");
+        Debug.Log($"PASS {maps} ETC2 maps including mipmaps {bytes+packaging+interior+character} bytes, interior {interior}, packaging {packaging} bytes");
     }
     static void DiagnosticRules(){
         foreach(AssemblyDifficulty mode in Enum.GetValues(typeof(AssemblyDifficulty))){
@@ -591,6 +607,10 @@ public static class Checks
                 Boot(w);os=w.os;
                 Check(!w.CanDeliver&&os.Open(OSPage.Bench)&&os.Start(OSOperation.Benchmark)&&os.Advance(w,3)&&w.CanDeliver,"repair delivery");
                 ReturnToIntake(w);w.Complete();
+                if(fault!=Breakdown.OverheatCPU){
+                    Check(w.Layout.Take(Item.Loose,w)&&w.Layout.CanDiscard&&!w.Layout.SellHeld(w)&&
+                        w.Layout.Discard(),"released scrap "+fault);
+                }
             }
         }
         var rig=new Workshop();StartAtBench(rig,2);
@@ -612,6 +632,272 @@ public static class Checks
         Check(!disk.Advance(rig,2)&&disk.Advance(rig,.6f)&&disk.page==OSPage.Post&&disk.Points(rig)==stock,"safe restart");
         Debug.Log("PASS TuneX, crash recovery and 12 repair scenarios");
     }
+    static void PeripheralRules(){
+        var w=new Workshop();
+        var h=w.Layout;
+        Check(Array.TrueForAll(Hands.Catalog,id=>!h.Present(id,w))&&h.Office(w),"no free kit");
+        for(int i=0;i<h.Count;i++)Check(!h.On((Item)i,1,w),"empty bench "+i);
+        Workshop Reload(string json){
+            string key="PCX.peripherals."+Guid.NewGuid();
+            try{
+                PlayerPrefs.SetString(key,json);
+                return PCGame.Load(key);
+            }finally{PlayerPrefs.DeleteKey(key);}
+        }
+        var old=Reload(@"{""placed"":true,""job"":-1,""layout"":{""items"":[
+            {""x"":-9.85,""z"":0.54},{""x"":14},{""x"":-16.13,""z"":1.13},{""x"":-4.06,""z"":-0.58},
+            {""x"":-16.5,""z"":-1.62},{""x"":-4.87,""z"":-2.36},{""x"":14,""z"":1.5,""turn"":1},{""x"":-2.66,""z"":-2.36}]}}");
+        Check(old.Layout.At(Item.Display).x==Hands.DeskGuide(1).x&&old.Layout.Office(old)&&!old.Layout.Present(Item.TestDisplay,old)&&
+            old.Layout.On(Item.Mouse,2,old)&&old.Layout.At(Item.Mouse).turn==1&&
+            !old.Personal.disk.Connected(3),"legacy placements and missing input");
+        w.StartJob(2);
+        Check(h.Take(Item.ClientPC,w)&&h.Place(w,3.55f,0)&&w.os.unplugged==14,"AC only");
+        TransferKit(w);
+        Check(!h.Office(w)&&h.Nearest(w,1,1)==Item.Display&&w.os.AllConnected,"match original kit");
+        Boot(w);
+        Check(w.os.Signal&&h.Take(Item.Display,w)&&!w.os.Signal&&!w.os.Connected(1)&&w.os.InputReady,"display unplug");
+        Check(h.Place(w,29.7f,2.25f,3)&&h.At(Item.Display).Table==3,"shelf monitor");
+        Check(h.Take(Item.Keyboard,w)&&!w.os.InputReady&&!h.Place(w,29.7f,2.25f,3)&&h.Place(w,29.7f,2.25f,2),"shelf keyboard");
+        Check(h.Take(Item.Mouse,w)&&h.Place(w,29.7f,2.25f,4),"shelf mouse");
+        Check(h.Take(Item.ClientPC,w)&&h.Place(w,29.7f,2.25f,1)&&w.os.unplugged==15,"shelf PC");
+        Check(h.Deliver(w,0,false)&&h.Take((Item)8,w)&&h.Place(w,24.6f,2.25f,1),"shelf box");
+        Check(h.Take(Item.ClientPC,w)&&h.Place(w,3.55f,0),"retrieve PC");
+        int cash=w.balance;
+        for(int i=0;i<3;i++){
+            Check(h.Buy(w,i)&&h.On(Hands.Catalog[i],2,w),"purchase "+i);
+            cash-=Hands.Prices[i];
+        }
+        Check(w.balance==cash,"charged once");
+        TransferKit(w,Item.TestDisplay,Item.TestKeyboard,Item.TestMouse);
+        Check(h.Nearest(w,1,1)==Item.TestDisplay&&w.os.AllConnected,"office kit");
+        Boot(w);
+        for(int i=3;i<6;i++)Check(h.Buy(w,i)&&h.Valid(Hands.Catalog[i],h.At(Hands.Catalog[i]),w),"pro delivery");
+        var saved=Reload(JsonUtility.ToJson(w));
+        Check(saved.Layout.On(Item.TestDisplay,1,saved)&&saved.Layout.On(Item.ProMouse,2,saved)&&
+            saved.Layout.At(Item.Display).shelf==3&&saved.Layout.At((Item)8).shelf==1,"peripheral save");
+        Check(h.Take(Item.ProMouse,w)&&h.Place(w,2.25f,-2.2f)&&h.Nearest(w,1,3)==Item.ProMouse,"nearest USB device");
+        Check(h.Take(Item.TestMouse,w)&&w.os.Connected(3),"unrelated pickup");
+        var full=new Workshop();
+        for(int i=0;i<16;i++)Check(full.Layout.Deliver(full,0,false),"fill intake");
+        Check(!full.Layout.Buy(full,3)&&full.balance==1300,"no room no charge");
+        Debug.Log("PASS shelf, original kit, office and Pro delivery, unplug, WinOS, migration");
+    }
+    static void LooseRules(){
+        var w=new Workshop{balance=8000};
+        var h=w.Layout;
+        for(int sku=0;sku<6;sku++){
+            var model=Carryable.Models[Carryable.Base(Hands.Catalog[sku])];
+            Check(Resources.Load<Texture2D>("Icons/"+model)?.width==128,"3D preview "+model);
+            var shop=new Workshop{balance=8000};
+            var layout=shop.Layout;
+            var extra=(Item)((int)Item.Copies+sku);
+            Check(layout.Buy(shop,sku)&&layout.Buy(shop,sku)&&layout.On(extra,2,shop)&&
+                layout.Valid(extra,layout.At(extra),shop)&&shop.balance==8000-2*Hands.Prices[sku],"duplicate delivery "+sku);
+            var copy=JsonUtility.FromJson<Workshop>(JsonUtility.ToJson(shop));
+            Check(copy.Layout.Take(extra,copy)&&copy.Layout.Place(copy,0,0)&&copy.Layout.On(Hands.Catalog[sku],2,copy),"independent copies");
+        }
+        Check(h.Take(Item.PersonalPC,w)&&h.Place(w,3.55f,0),"personal bench");
+        w.Personal.open=true;
+        Check(h.Extract(w,0,6)&&h.Place(w,30,2.25f,2)&&!h.Extract(w,0,6),"empty GPU slot");
+        Check(h.Deliver(w,6,false)&&h.Take((Item)8,w)&&h.Unbox(h.Held)&&!h.boxes[0].packed,"physical parcel");
+        var gpu=h.Held;
+        h.Rotate();
+        Check(h.Place(w,26,2.25f,3)&&h.Take(gpu,w)&&h.Place(w,-3,0),"shelf to table");
+        string key="PCX.loose."+Guid.NewGuid();
+        try{
+            PlayerPrefs.SetString(key,JsonUtility.ToJson(w));w=PCGame.Load(key);h=w.Layout;
+            Check(h.At(gpu).turn==1&&h.Take(gpu,w)&&h.Install(w,0)&&!h.Install(w,0)&&!h.Present(gpu,w),"install after reload");
+            Check(h.Take(Item.PersonalPC,w)&&h.Place(w,-9.72f,.28f),"clear bench");
+            w.StartJob(2);w.openClient=true;
+            Check(h.Take(Item.ClientPC,w)&&h.Place(w,3.55f,0),"client bench");
+            foreach(int slot in LoosePart.Slots){
+                Check(h.Extract(w,1,slot)&&!h.Install(w,0)&&!w.CheckedPC&&!w.CanUndo,"client isolation "+slot);
+                PlayerPrefs.SetString(key,JsonUtility.ToJson(w));w=PCGame.Load(key);h=w.Layout;
+                Check(h.Carrying&&h.Part(h.Held).client&&!h.Stow(w),"owner after reload");
+                var id=h.Held;
+                Check(h.Place(w,-2,0)&&!h.Extract(w,1,slot)&&h.Take(id,w)&&h.Install(w,1)&&!h.Install(w,1),"no duplicate "+slot);
+            }
+            Check(h.Extract(w,1,1)&&h.Place(w,25,2.25f,4),"loose client CPU");
+            w.Cancel();
+            Check(!Array.Exists(h.loose,p=>p.exists&&p.client)&&h.Present(Item.Loose,w),"cancel cleanup");
+        }finally{PlayerPrefs.DeleteKey(key);}
+        var build=new Workshop();
+        build.StartJob(0);
+        h=build.Layout;
+        Check(h.Take(Item.ClientPC,build)&&h.Place(build,3.55f,0)&&h.Unbox((Item)8)&&!build.Fit()&&
+              h.Install(build,1)&&build.step==1,"issued board installation");
+        var repair=new Workshop{done=2};
+        repair.StartJob(5);repair.openClient=repair.Personal.open=true;
+        h=repair.Layout;
+        Check(h.Take(Item.ClientPC,repair)&&h.Place(repair,3.55f,0)&&h.Extract(repair,1,6)&&
+            h.Part(h.Held).faulty&&h.Place(repair,26,2.25f,2),"faulty client GPU");
+        Check(h.Take(Item.ClientPC,repair)&&h.Place(repair,14,0)&&h.Take(Item.PersonalPC,repair)&&
+            h.Place(repair,3.55f,0)&&h.Take(Item.Loose,repair)&&!h.Install(repair,0)&&
+            h.InstallProblem(repair,0).Contains("Неисправная")&&h.Carrying,"faulty ownership warning");
+        var own=new Workshop{balance=8000};
+        var ownLayout=own.Layout;
+        own.Personal.open=true;
+        Check(ownLayout.Take(Item.PersonalPC,own)&&ownLayout.Place(own,3.55f,0)&&
+            ownLayout.Extract(own,0,1)&&ownLayout.Place(own,26,2.25f,1),"personal CPU extraction");
+        Check(ownLayout.Deliver(own,1,true)&&ownLayout.Unbox((Item)8)&&!ownLayout.Install(own,0)&&
+            ownLayout.InstallProblem(own,0).Contains("сокет")&&ownLayout.Stow(own)&&
+            ownLayout.Take(Item.Loose,own)&&ownLayout.Install(own,0)&&own.Personal.Original(1),"socket and original CPU");
+        Debug.Log("PASS physical unpack, extraction, owner, installation, save, repeated purchases");
+    }
+    static void KitchenRules(Kitchen k,Transform room){
+        var w=new Workshop();
+        Check(k.Use(Kitchen.Target.Kettle,w,null)&&!k.Use(Kitchen.Target.Mug,w,null),"boiling");
+        k.Tick(2.4f,null);
+        Check(k.Boiling&&!k.Ready,"coffee early");
+        k.Tick(.12f,null);
+        Check(k.Ready&&k.Use(Kitchen.Target.Mug,w,null)&&!k.Ready&&w.energySeconds==300,"coffee");
+        w.SpendEnergy(34);w.Drink();
+        Check(w.energySeconds==300&&w.ScrewSpeed==1.3f&&w.InstallSpeed==1.25f,"refresh without stacking");
+        foreach(var op in new[]{OSOperation.Program,OSOperation.Install,OSOperation.Scan}){
+            var os=new VirtualOS{operation=op};
+            os.Advance(w,.6f);
+            float fraction=op==OSOperation.Install?.25f:op==OSOperation.Program?.6f:.3f;
+            Check(Mathf.Approximately(os.progress,fraction),"buff "+op);
+        }
+        w=JsonUtility.FromJson<Workshop>(JsonUtility.ToJson(w));
+        Check(w.energySeconds==300,"coffee save");
+        w.SpendEnergy(301);
+        Check(w.InstallSpeed==1&&w.ScrewSpeed==1,"coffee expiry");
+        var plate=room.Find("living/Plate");
+        Quaternion rest=plate.localRotation;
+        Check(k.Use(Kitchen.Target.Oven,w,null),"oven on");
+        k.Tick(1.5f,null);
+        Check(k.Heating&&Quaternion.Angle(plate.localRotation,rest)>90,"turntable");
+        k.Tick(1.51f,null);
+        Check(!k.Heating,"oven off");
+        var clockBounds=room.Find("wall_clock/Body").GetComponent<Renderer>().bounds;
+        Check(clockBounds.size.x>2.36f&&clockBounds.size.x<2.86f&&clockBounds.min.y>13.08f&&
+            Mathf.Abs(clockBounds.center.x+31.7f)<.1f,"compact clock above entrance");
+        for(w.done=0;w.done<3;w.done++){
+            k.SetHour(w.Hour);
+            Check(room.Find("wall_clock/Hour"+w.Hour).gameObject.activeSelf&&w.WorkTime==w.Hour.ToString("00")+":00","clock");
+        }
+        var h=w.Layout;
+        h.loose[0]=new LoosePart{exists=true,faulty=true,slot=6,position=new Placement(25.2f,2.25f,0,1)};
+        Check(h.Take(Item.Loose,w)&&!h.SellHeld(w)&&!h.Stow(w)&&h.Discard()&&!h.Discard(),"discard only once");
+        Check(h.Deliver(w,6,true)&&h.Unbox((Item)8)&&!h.Discard(),"own GPU");
+        int cash=w.balance;
+        Check(h.SellHeld(w)&&!h.SellHeld(w)&&w.balance==cash+PartCatalog.Get(6,true).price*65/100,"used sale");
+        StartAtBench(w,2);w.openClient=true;
+        Check(h.Extract(w,1,6)&&!h.SellHeld(w)&&!h.Discard()&&h.Install(w,1),"protect good client GPU");
+        Debug.Log("PASS kitchen, energy timers, 4 real-time lamps, clock, discard, resale and client protection");
+    }
+    static void GarageRules(){
+        Vector3 Pos(float x,float z)=>new Vector3(x,7.3f,z);
+        Vector3 Move(Vector3 p,float x,float z)=>PCGame.WalkStep(p,new Vector3(x,0,z));
+        var start=Pos(-1.4f,-24.6f);
+        var aisle=Move(start,-21,0);
+        Check(Move(aisle,-20,0)==Pos(-28.3f,-24.6f),"sink stop");
+        Check(Move(aisle,0,-28)==Pos(-22.4f,-46),"path to sofa");
+        Check(Move(Pos(2,-38),-20,0)==Pos(-1.7f,-38),"coffee table");
+        Check(Move(Pos(-12,-22),0,-30)==Pos(-12,-25.1f),"TV stand");
+        Check(Move(Pos(30,-22),0,29)==Pos(30,-2.5f),"storage rack");
+        Check(Move(Pos(-33,-10),0,20)==Pos(-33,-6.1f),"bin");
+        Check(Move(Pos(30,-22),20,-60)==Pos(33.4f,-56.3f),"far wall");
+        Check(Move(Pos(-28.3f,-26),-1,1)==Pos(-28.3f,-25),"slide at kitchen");
+
+        string[] ids={"main","bench","cozy"};
+        int[] old=Array.ConvertAll(ids,id=>PlayerPrefs.GetInt("garage.light."+id,-1));
+        int power=PlayerPrefs.GetInt(LivingProps.PowerKey,-1),channel=PlayerPrefs.GetInt(LivingProps.ChannelKey,-1);
+        var room=Garage.Build(false);
+        try{
+            var switches=room.GetComponentsInChildren<LightSwitch>();
+            var lamps=room.GetComponentsInChildren<Light>();
+            Check(switches.Length==3&&lamps.Length==4,"garage light count");
+            foreach(var lamp in lamps)Check((lamp.type==LightType.Point||lamp.type==LightType.Spot)&&
+                lamp.lightmapBakeType==LightmapBakeType.Realtime,"realtime lamp");
+            var main=switches[0];
+            float day=RenderSettings.ambientIntensity,gloss=RenderSettings.reflectionIntensity;
+            var probe=UnityEngine.Object.FindAnyObjectByType<ReflectionProbe>();
+            main.Set(false);main.Animate(.16f);
+            float mid=RenderSettings.ambientIntensity;
+            main.Animate(.2f);
+            Check(day>mid&&mid>RenderSettings.ambientIntensity&&RenderSettings.reflectionIntensity<gloss*.2f&&
+                (!probe||probe.intensity<.1f),"evening transition");
+            main.Set(true);main.Animate(.36f);
+            Check(Mathf.Approximately(RenderSettings.ambientIntensity,day)&&(!probe||probe.intensity==1),"restore light");
+            KitchenRules(room.GetComponentInChildren<LivingProps>().kitchen,room.transform);
+            void State(int off){
+                foreach(var lamp in lamps){
+                    int group=lamp.name=="Overhead"?0:lamp.name=="Task"?1:2;
+                    Check(lamp.enabled==(group!=off)&&lamp.shadows==LightShadows.None,lamp.name);
+                }
+                var block=new MaterialPropertyBlock();
+                int seen=0;bool taskBulb=false;
+                foreach(var r in room.GetComponentsInChildren<Renderer>()){
+                    var mats=r.sharedMaterials;
+                    for(int i=0;i<mats.Length;i++){
+                        string name=mats[i].name;
+                        int group=name=="Ceiling"?0:name=="Warm"||name=="TaskBulb"?1:name=="Neon"||name=="Shade"?2:-1;
+                        if(group<0)continue;
+                        seen|=1<<group;
+                        taskBulb|=name=="TaskBulb";
+                        r.GetPropertyBlock(block,i);
+                        Check((block.GetColor("_EmissionColor").maxColorComponent>0)==(group!=off),name+" emission");
+                    }
+                }
+                Check(seen==7&&taskBulb,"missing light covers");
+            }
+            State(-1);
+            for(int i=0;i<3;i++){
+                var button=switches[i];
+                var rocker=button.transform.Find("Rocker");
+                var before=rocker.localRotation;
+                button.Set(false,true);State(i);
+                button.Animate(.05f);
+                Check(Quaternion.Angle(before,rocker.localRotation)>2,"rocker motion");
+                Check(PlayerPrefs.GetInt("garage.light."+ids[i])==0,"switch save");
+                button.Set(true,true);button.Animate(.2f);State(-1);
+                Check(PlayerPrefs.GetInt("garage.light."+ids[i])==1,"switch restore");
+            }
+            var tv=room.GetComponentInChildren<LivingProps>();
+            Check(!tv.On&&tv.Caption=="Выкл","TV standby");
+            tv.Power(true);
+            for(int i=0;i<5;i++){
+                Check(tv.On&&tv.Channel==i%3,"TV channel "+i);
+                tv.Next(true);
+            }
+            tv.Power(true);tv.Next(true);
+            Check(!tv.On&&tv.Channel==2&&PlayerPrefs.GetInt(LivingProps.PowerKey)==0,"TV standby save");
+            tv.Power(true);
+            switches[1].Set(false,true);
+            var reload=Garage.Build();
+            try{
+                var savedTV=reload.GetComponentInChildren<LivingProps>();
+                Check(savedTV.On&&savedTV.Caption=="Ночной город","TV restore");
+                var restored=reload.GetComponentsInChildren<LightSwitch>();
+                Check(restored[0].On&&!restored[1].On&&restored[2].On,"light reload");
+            }finally{UnityEngine.Object.DestroyImmediate(reload);}
+        }finally{
+            UnityEngine.Object.DestroyImmediate(room);
+            if(power<0)PlayerPrefs.DeleteKey(LivingProps.PowerKey);else PlayerPrefs.SetInt(LivingProps.PowerKey,power);
+            if(channel<0)PlayerPrefs.DeleteKey(LivingProps.ChannelKey);else PlayerPrefs.SetInt(LivingProps.ChannelKey,channel);
+            for(int i=0;i<3;i++){
+                string key="garage.light."+ids[i];
+                if(old[i]<0)PlayerPrefs.DeleteKey(key);else PlayerPrefs.SetInt(key,old[i]);
+            }
+            PlayerPrefs.Save();
+        }
+        var w=JsonUtility.FromJson<Workshop>(@"{""day"":2,""done"":5,""job"":0,""step"":3,""balance"":900,""spent"":400,""room"":1,""workers"":1,""debt"":10}");
+        w.RestoreOS();
+        Check(w.WorkTime=="15:00"&&w.Upkeep==115&&w.Premium&&w.ScrewSpeed==1&&w.mailReadDay==0,"v0.5.0 shift");
+        int first=w.MailJob(0),fee=w.Fee(0);
+        string layout=JsonUtility.ToJson(w.Layout);
+        w.Rest();
+        w=JsonUtility.FromJson<Workshop>(JsonUtility.ToJson(w));
+        Check(w.day==3&&w.done==5&&w.balance==785&&w.WorkTime=="09:00"&&w.Upkeep==0&&w.MailJob(0)!=first,"rest / daily fees");
+        Check(w.job==0&&w.step==3&&w.spent==400&&w.Fee(0)==fee&&w.Premium&&JsonUtility.ToJson(w.Layout)==layout,"rest / order");
+        w.Cancel();
+        Check(!w.Premium&&w.balance==1185,"rest / refund");
+        w.done+=2;
+        Check(w.Upkeep==115&&w.WorkTime=="15:00","rest / next shift");
+        Debug.Log("PASS garage collision paths, switches, TV, PlayerPrefs, v0.5.0 rest and order");
+    }
     public static void Rules(){
         var orbit=Resources.Load<Shader>("Orbit");
         Check(orbit&&!ShaderUtil.ShaderHasError(orbit),"Orbit shader");
@@ -629,7 +915,7 @@ public static class Checks
         HandsRules();
         DeliveryRules();
         ReleaseRules();
-        Check(PlayerSettings.bundleVersion=="0.5.0"&&PlayerSettings.Android.bundleVersionCode==5,"version");
+        Check(PlayerSettings.bundleVersion=="0.6.0"&&PlayerSettings.Android.bundleVersionCode==6,"version");
         var shift=new Workshop();
         Check(shift.WorkTime=="09:00","shift start");
         shift.done=2;
@@ -639,7 +925,31 @@ public static class Checks
         Check(dustShader&&!ShaderUtil.ShaderHasError(dustShader),"dust shader");
         DustRules();
         SoundRules();
+        var pipeline=UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline as UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
+        Check(pipeline&&pipeline.useSRPBatcher,"SRP Batcher");
+        var hands=Resources.Load<GameObject>("Models/Workshop/hands_fp");
+        int triangles=0;
+        var palms=hands.GetComponentsInChildren<SkinnedMeshRenderer>();
+        foreach(var f in palms){
+            var mesh=f.sharedMesh;
+            for(int i=0;i<mesh.subMeshCount;i++)triangles+=(int)mesh.GetIndexCount(i)/3;
+            Check(mesh.blendShapeCount==6,"WebXR hand poses "+f.name);
+        }
+        Check(palms.Length==2&&triangles>0&&triangles<=12000,"hand geometry");
+        var inventory=new Hands();
+        void Russian(Item item){
+            Check(!System.Text.RegularExpressions.Regex.IsMatch(inventory.Label(item),"[a-zA-Z]"),"Russian HUD "+item);
+        }
+        foreach(var slot in LoosePart.Slots){
+            inventory.loose[0]=new LoosePart{slot=slot,high=true};
+            inventory.boxes[0]=new PartBox{slot=slot,high=true};
+            Russian(Item.Loose);Russian((Item)8);
+        }
+        Russian(Item.ProDisplay);Russian(Item.ProKeyboard);Russian(Item.ProMouse);
         PCModels.ValidateRoom();
+        GarageRules();
+        PeripheralRules();
+        LooseRules();
         Catalog();
         VirtualRules();
         AssemblyRules();
@@ -693,7 +1003,54 @@ public static class Checks
         if(!SessionState.GetBool("PCX.capture",false))return;
         EditorApplication.update+=Capture;
     }
+    static int peakScene;
     static void CheckScreen(string screen,RectTransform host){
+        if(screen.StartsWith("HandsV6_")){
+            foreach(var palm in UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>()){
+                if(palm.gameObject.layer!=28)continue;
+                int active=0;
+                for(int i=0;i<palm.sharedMesh.blendShapeCount;i++)if(palm.GetBlendShapeWeight(i)>0)active++;
+                Check(active<=1&&palm.GetBlendShapeWeight(4)==0,"overlapping grip "+screen);
+            }
+        }
+        if(screen=="InspectBurnedPart"){
+            var part=Array.Find(UnityEngine.Object.FindObjectsByType<Carryable>(),p=>p.damaged);
+            Check(part&&part.transform.Find("Прогар")&&part.gameObject.layer==28&&
+                !GameObject.Find("Placement preview"),"360 inspection and damage");
+        }
+        if(screen=="HandToolAction"||screen.StartsWith("HandDriver")){
+            Check(UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>().Length==0,"bench tools without hands");
+            if(screen=="HandToolAction"){
+                Check(GameObject.Find("Garage/workbench/AirCan")&&GameObject.Find("Air jet"),"air can and jet");
+                var pc=GameObject.Find("PC • Orion").transform;
+                var panel=pc.Find("case_mid(Clone)/GlassPanel").GetComponent<Renderer>();
+                Check(panel.gameObject.activeInHierarchy&&Mathf.Abs(panel.bounds.center.x-pc.position.x)>3.5f&&
+                    Mathf.Abs(panel.bounds.min.y)<.22f,"panel on workbench");
+            }
+        }
+        if(screen=="GarageDarkMoodV2")
+            Check(GameObject.Find("Новое письмо")&&GameObject.Find("Hour9")&&RenderSettings.ambientIntensity<.2f,"clock and mail");
+
+        if(screen=="HandsV6_Final_CPU"||screen=="LoosePartsTable"){
+            var cpu=GameObject.Find("Loose cpu");
+            Check(cpu&&Mathf.Abs(cpu.transform.lossyScale.x-10)<.001f&&
+                Mathf.Abs(cpu.transform.GetChild(0).lossyScale.x-10*39f/61f)<.001f,"CPU 1:1 "+screen);
+        }
+        int total=0;
+        foreach(var f in UnityEngine.Object.FindObjectsByType<MeshFilter>()){
+            var mesh=f.sharedMesh;
+            if(!mesh||!f.TryGetComponent<Renderer>(out var r)||!r.enabled)continue;
+            for(int i=0;i<mesh.subMeshCount;i++)total+=(int)mesh.GetIndexCount(i)/3;
+        }
+        foreach(var skin in UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>()){
+            if(!skin.enabled||!skin.sharedMesh)continue;
+            for(int i=0;i<skin.sharedMesh.subMeshCount;i++)total+=(int)skin.sharedMesh.GetIndexCount(i)/3;
+        }
+        foreach(var line in UnityEngine.Object.FindObjectsByType<LineRenderer>())
+            if(line.enabled)total+=2*(line.positionCount-1);
+        if(screen=="FullGarage"||screen=="FullBench"||screen=="FullInventory")Debug.Log($"Measured {screen} {total}/100000 triangles");
+        Check(total<=100000,screen+" active scene triangles "+total);
+        peakScene=Math.Max(peakScene,total);
         if(screen=="NoSignalV2"){
             var labels=host.GetComponentsInChildren<UnityEngine.UI.Text>();
             Check(Array.Exists(labels,l=>l.text=="Монитор")&&Array.Exists(labels,l=>l.text=="Нет сигнала")&&
@@ -737,6 +1094,7 @@ public static class Checks
         SessionState.SetBool("PCX.capture",false);
         try{
             UnityEngine.Object.FindAnyObjectByType<PCGame>().Preview(CheckScreen);
+            Debug.Log($"PASS active scene peak {peakScene}/100000 triangles");
             Debug.Log("PASS UI and rendering, graphics presets, camera views, receipt and responsive shelf");
             EditorApplication.Exit(0);
         }catch(Exception e){Debug.LogException(e);EditorApplication.Exit(1);}

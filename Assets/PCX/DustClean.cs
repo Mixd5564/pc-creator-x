@@ -153,14 +153,15 @@ internal sealed partial class Rig
         }
         var point=Target(i,true);
         // Approach from the centre side near the HUD and tilt up away from the worktop.
-        float side=point.x>1?-1:1;
-        float tilt=point.y<2.1f?72:22;
+        float press=Mathf.Min(1,plume.time*12+dt*9);
+        float tilt=point.y<2.1f?58:32;
         can.localScale=canScale*.72f;
-        can.rotation=Quaternion.Euler(0,side<0?180:0,tilt);
-        can.position=point+can.right*.52f-cam.transform.forward*1.48f;
+        can.rotation=Quaternion.Euler(-8,0,tilt+press*5);
+        var nozzle=point-cam.transform.forward*1.53f;
+        can.position=nozzle+can.right*.28f-can.up*(.048f*press);
         if(!plume.isPlaying)plume.Play();
         plume.transform.position=point-V.forward*.24f;
-        plume.transform.rotation=Quaternion.LookRotation(new V(-side,.8f,-.5f));
+        plume.transform.rotation=Quaternion.LookRotation(new V(-1,.8f,-.5f));
         accumulated+=dt*68;
         int n=Mathf.FloorToInt(accumulated);
         if(n>0){plume.Emit(Mathf.Min(n,40));accumulated-=n;}

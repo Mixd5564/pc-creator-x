@@ -14,9 +14,9 @@ public struct PartBox
 public partial class Hands
 {
     public PartBox[] boxes=new PartBox[PartBox.Limit];
-    public int Count=>8+boxes.Length;
-    public bool IsBox(Item item)=>(int)item>=8&&(int)item<Count;
-    public string Label(Item id)=>IsBox(id)?boxes[(int)id-8].Label:Carryable.Labels[(int)id];
+    public int Count=>(int)Item.Copies+copies.Length;
+    public bool IsBox(Item item)=>(int)item>=8&&(int)item<8+boxes.Length;
+    public string Label(Item id)=>IsLoose(id)?Part(id).Label:IsBox(id)?boxes[(int)id-8].Label:Carryable.Labels[Carryable.Base(id)]+(Carryable.Kind(id)>=Item.ProDisplay?" · игровая серия":"");
     public bool Waiting(int slot){
         foreach(var b in boxes)if(b.packed&&b.issued&&(slot<0||b.slot==slot))return true;
         return false;

@@ -154,6 +154,7 @@ public sealed partial class VirtualOS
             return progress>=1&&Reboot(w);
         }
         float duration=operation==OSOperation.Program?1.25f:operation==OSOperation.Scan?2:3;
+        if(operation==OSOperation.Install||operation==OSOperation.Program)seconds*=w.InstallSpeed;
         progress=Mathf.Clamp01(progress+seconds/duration);
         if(operation==OSOperation.Benchmark){
             if(w.Failed(Breakdown.FaultyGPU)&&progress>=.72f)return Crash(w,"VIDEO_TDR_FAILURE");
@@ -202,7 +203,7 @@ public partial class Workshop
         if(job==4)choice[7]=true;
     }
     public string PostFault(){
-        if(Working)return "CASE OPEN";
+        if(Working||(localPC?Personal.missing:missing)!=0)return "CASE OPEN";
         if(Failed(Breakdown.DeadPSU))return "NO POWER";
         if(Failed(Breakdown.FaultyRAM))return "MEM_ERR";
         if(job==0){

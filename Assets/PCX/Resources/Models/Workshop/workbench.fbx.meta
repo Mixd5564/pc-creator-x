@@ -52,6 +52,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: TaskBulb
+    second: {fileID: 2100000, guid: 2d321e572a1ec7948a86b8044eb9a096, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Teal
     second: {fileID: 2100000, guid: 1585e5078388a4940ae92120c526df11, type: 2}
   - first:

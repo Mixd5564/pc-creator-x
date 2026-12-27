@@ -10,13 +10,13 @@ internal sealed partial class Rig
     Quaternion displayAngle;
     bool inserting;
     readonly Material slotMaterial=new Material(Resources.Load<Material>("Models/PC/Glass"));
-    public void PreviewPart(Workshop w,int upgradeSlot,bool high){
+    public void PreviewPart(Workshop w,int upgradeSlot,bool high,int forcedSlot=-1){
         foreach(var old in new[]{handPart,slotPart})if(old){
             old.gameObject.SetActive(false);Object.Destroy(old.gameObject);
         }
         handPart=slotPart=null;
         if(w==null)return;
-        int n=w.localPC?upgradeSlot:w.Part;
+        int n=forcedSlot>=0?forcedSlot:w.localPC?upgradeSlot:w.Part;
         displayAngle=n switch {
             6=>Quaternion.Euler(69,-9,-11),
             3=>Quaternion.Euler(-10,65,-23),
@@ -35,9 +35,13 @@ internal sealed partial class Rig
         foreach(var r in meshes)bounds.Encapsulate(r.bounds);
         partPivot=bounds.center;
         partSpan=Mathf.Max(.12f,bounds.size.x,bounds.size.y,bounds.size.z);
-        if(w.localPC){
+        if(w.localPC||forcedSlot>=0){
             parts[n].gameObject.SetActive(false);
             if(upgrades[n])upgrades[n].gameObject.SetActive(false);
+        }
+        if(forcedSlot==1){
+            parts[2].gameObject.SetActive(false);
+            parts[5].gameObject.SetActive(false);upgrades[5].gameObject.SetActive(false);
         }
         slotMaterial.SetColor("_BaseColor",new Color(.12f,1,.54f,.53f));
         foreach(var r in slotPart.GetComponentsInChildren<Renderer>()){

@@ -1,0 +1,162 @@
+using UnityEngine;
+using UnityEngine.UI;
+using V=UnityEngine.Vector3;
+
+public sealed class Kitchen
+{
+    public enum Target { None, Kettle, Mug, Oven }
+    readonly Transform cup,plate,clock;
+    readonly Renderer diode,liner;
+    readonly ParticleSystem steam,aroma;
+    readonly MaterialPropertyBlock block=new();
+    float boil,heat;
+    public bool Boiling=>boil>0;
+    public bool Heating=>heat>0;
+    public bool Ready=>cup.gameObject.activeSelf;
+    public int Hour{get;private set;}
+    public Kitchen(Transform room){
+        var galley=room.Find("living");
+        clock=room.Find("wall_clock");
+        cup=galley.Find("Coffee");
+        cup.gameObject.SetActive(false);
+        plate=galley.Find("Plate");
+        diode=galley.Find("KettleLED").GetComponent<Renderer>();
+        liner=galley.Find("OvenLight").GetComponent<Renderer>();
+        steam=Vapor(galley,new V(-34.35f,3.18f,-22.55f),10);
+        aroma=Vapor(cup,new V(-32.6f,1.63f,-25.74f),6);
+        Lights();
+        SetHour(9);
+    }
+    static ParticleSystem Vapor(Transform parent,V point,int count){
+        var ps=new GameObject("Steam").AddComponent<ParticleSystem>();
+        ps.transform.SetParent(parent,false);
+        ps.transform.position=point;
+        ps.transform.rotation=Quaternion.LookRotation(V.up);
+        ps.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main=ps.main;
+        main.playOnAwake=false;
+        main.startSize=.32f;main.maxParticles=count;main.startLifetime=1.2f;
+        main.startSpeed=new ParticleSystem.MinMaxCurve(.86f,1.42f);
+        main.startColor=new Color(.9f,.95f,1,.54f);
+        var shape=ps.shape;shape.shapeType=ParticleSystemShapeType.Cone;shape.radius=.07f;shape.angle=13;
+        var rate=ps.emission;rate.rateOverTime=count*.8f;
+        var size=ps.sizeOverLifetime;size.enabled=true;
+        size.size=new ParticleSystem.MinMaxCurve(1,AnimationCurve.Linear(0,.52f,1,2.4f));
+        var fade=ps.colorOverLifetime;fade.enabled=true;
+        var colors=new Gradient();
+        colors.SetKeys(new[]{new GradientColorKey(Color.white,0),new GradientColorKey(Color.white,1)},
+            new[]{new GradientAlphaKey(.85f,0),new GradientAlphaKey(0,1)});
+        fade.color=colors;
+        var r=ps.GetComponent<ParticleSystemRenderer>();
+        r.sharedMaterial=Resources.Load<Material>("Models/Workshop/Dust");
+        r.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+        return ps;
+    }
+    void Glow(Renderer r,Color color){
+        block.SetColor("_EmissionColor",color);
+        block.SetColor("_BaseColor",color*.22f);
+        r.SetPropertyBlock(block);
+    }
+    void Lights(){
+        Glow(diode,Boiling?new Color(5,.25f,.015f):Color.black);
+        Glow(liner,Heating?new Color(1.77f,.68f,.096f):new Color(.013f,.017f,.022f));
+    }
+    public void SetHour(int hour){
+        if(Hour==hour)return;
+        Hour=hour;
+        foreach(Transform digits in clock){
+            digits.gameObject.SetActive(digits.name=="Body"||digits.name=="Hour"+hour);
+            var r=digits.GetComponent<Renderer>();
+            var materials=r.sharedMaterials;
+            for(int i=0;i<materials.Length;i++)if(materials[i].name=="RGB"){
+                block.SetColor("_EmissionColor",new Color(.14f,1.8f,1.32f));
+                block.SetColor("_BaseColor",new Color(.08f,.8f,.55f));
+                r.SetPropertyBlock(block,i);
+            }
+        }
+    }
+    public Target Aim(Ray ray){
+        bool Hit(V p,V size)=>new Bounds(p,size).IntersectRay(ray,out float d)&&d<17;
+        if(Ready&&Hit(new V(-32.6f,1.19f,-25.74f),new V(1.85f,1.68f,1.75f)))return Target.Mug;
+        if(Hit(new V(-34.35f,1.97f,-23.43f),new V(2.5f,3,2.74f)))return Target.Kettle;
+        if(Hit(new V(-34,2.37f,-37.24f),new V(4.9f,3.6f,5.55f)))return Target.Oven;
+        return Target.None;
+    }
+    public bool Use(Target target,Workshop w,SoundFX sound){
+        switch(target){
+            case Target.Kettle when !Boiling:
+                boil=2.5f;steam.Play();sound?.Play("kettle_boil");break;
+            case Target.Mug when Ready:
+                cup.gameObject.SetActive(false);w.Drink();sound?.Play("sip");break;
+            case Target.Oven when !Heating:
+                heat=3;sound?.Play("microwave_hum");break;
+            default:return false;
+        }
+        Lights();
+        return true;
+    }
+    public void Tick(float dt,SoundFX sound){
+        if(Boiling&&(boil-=dt)<=0){
+            steam.Stop();
+            cup.gameObject.SetActive(true);aroma.Play();Lights();
+        }
+        if(!Heating)return;
+        plate.Rotate(V.up,Mathf.Min(dt,heat)*84);
+        if((heat-=dt)<=0){Lights();sound?.Play("microwave_ding");}
+    }
+    public void Reset(){
+        heat=boil=0;cup.gameObject.SetActive(false);
+        steam.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+        Lights();
+    }
+}
+
+public partial class Workshop
+{
+    public float energySeconds;
+    public void Drink()=>energySeconds=300;
+    public void SpendEnergy(float dt)=>energySeconds=Mathf.Max(0,energySeconds-dt);
+    public float ScrewSpeed=>energySeconds>0?1.3f:1;
+    public float InstallSpeed=>energySeconds>0?1.25f:1;
+    public int Hour=>9+Shift*3;
+    public int mailReadDay;
+    public bool Unread=>job<0&&mailReadDay!=day;
+}
+
+public partial class PCGame
+{
+    Kitchen.Target appliance;
+    Text energyTimer;
+    int secondsShown;
+    float deliveryUntil;
+    bool Delivered(bool success){
+        if(success){
+            fx.Play("courier_bell");
+            deliveryUntil=Time.unscaledTime+2.6f;
+        }
+        return success;
+    }
+    void AmbientHud(){
+        energyTimer=null;
+        if(page!=Page.Room&&page!=Page.Monitor&&page!=Page.Bench)return;
+        if(page!=Page.Bench&&deliveryUntil>Time.unscaledTime){
+            var banner=Tile(W/2-195,Y+105,390,50,ink,.96f);
+            Txt("Доставка на столе приёмки",0,0,390,50,20,accentText,1,TextAnchor.MiddleCenter,banner.transform);
+            Destroy(banner.gameObject,deliveryUntil-Time.unscaledTime);
+        }
+        if(page!=Page.Room||(home??game).energySeconds<=0)return;
+        var buff=Tile(L,H-Y-324,246,48,ink,.89f);
+        Icon(Symbol.Sun,12,10,28,gold,buff.transform);
+        energyTimer=Txt("",48,0,190,48,19,white,1,TextAnchor.MiddleLeft,buff.transform);
+        secondsShown=-1;
+        EnergyTimer(game);
+    }
+    void EnergyTimer(Workshop owner){
+        if(!energyTimer)return;
+        int seconds=Mathf.CeilToInt(owner.energySeconds);
+        if(seconds==secondsShown)return;
+        secondsShown=seconds;
+        if(seconds==0)energyTimer.transform.parent.gameObject.SetActive(false);
+        else energyTimer.text=$"Бодрость   {seconds/60}:{seconds%60:00}";
+    }
+}

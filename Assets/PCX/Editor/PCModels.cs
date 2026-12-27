@@ -48,7 +48,7 @@ public static class PCModels
         foreach(var guid in AssetDatabase.FindAssets("t:Texture2D",new[]{Maps.TrimEnd('/')})){
             var path=AssetDatabase.GUIDToAssetPath(guid);
             var t=(TextureImporter)AssetImporter.GetAtPath(path);
-            bool wallpaper=path.Contains("/OS/");
+            bool wallpaper=path.Contains("/OS/")||path.Contains("/TV/")||path.EndsWith("/scorch.png");
             bool normal=path.EndsWith("_normal.png");
             t.textureType=normal?TextureImporterType.NormalMap:TextureImporterType.Default;
             t.sRGBTexture=!normal;
@@ -100,6 +100,9 @@ public static class PCModels
         Surface("Carbon",0x283345,.42f,.38f,null,"carbon_normal");
         Surface("PCB",0xffffff,.04f,.19f,"pcb_albedo","pcb_normal");
         Surface("Alloy",0xaebed2,.64f,.46f,null,"brushed_metal_normal");
+        Surface("IHS",0xffffff,.48f,.36f,"ihs","brushed_metal_normal");
+        Surface("Gold",0xf5bd4b,.72f,.42f);
+        Surface("FlashLabel",0xffffff,.08f,.23f,"flash_label");
         Surface("Copper",0xd79853,.53f,.45f);
         var rgb=Surface("RGB",0x18394a,0,.32f);
         rgb.EnableKeyword("_EMISSION");
@@ -129,6 +132,17 @@ public static class PCModels
             m.SetFloat("_SmoothnessTextureChannel",1);
             m.EnableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
         }
+        Finish("Skin",0,.24f,"skin");
+        Surface("Cuff",0x51677e,0,.14f,null,"linen_normal");
+        Surface("Nail",0xe3a38b,0,.19f);
+        Surface("Sleeve",0x33465a,0,.16f,null,"linen_normal");
+        Surface("Landscape",0xffffff,0,.14f,"landscape");
+        Finish("Keys",0,.32f,"keycaps");
+        Finish("Linen",0,.14f,"linen");
+        Finish("Ash",0,.36f,"ash");
+        Finish("Enamel",.38f,.64f,"enamel");
+        Surface("Throw",0xe99351,0,.15f,null,"linen_normal");
+        Surface("Sage",0x698f84,.12f,.31f,null,"enamel_normal");
         Finish("Oak",0,.33f,"wood_top");
         Finish("Mat",0,.18f,"esd_mat");
         Finish("Floor",0,.22f,"concrete_floor");
@@ -142,6 +156,11 @@ public static class PCModels
             m.EnableKeyword("_EMISSION");
             EditorUtility.SetDirty(m);
         }
+        Glow("Ceiling",new Color(2.6f,3.1f,3.6f));
+        Glow("Shade",new Color(3.2f,.78f,.21f));
+        Glow("Neon",new Color(.06f,2.4f,4.7f));
+        Glow("Sunset",Color.white*1.25f,"sunset");
+        Glow("TaskBulb",new Color(4.5f,1.8f,.55f));
         Glow("Warm",new Color(3.2f,1.48f,.44f));
         Surface("Schematic",0xffffff,0,.2f,"assembly_chart");
         foreach(string kind in new[]{"GPU","MB","PSU","CASE"})
@@ -168,7 +187,7 @@ public static class PCModels
             importer.importAnimation=false;
             importer.importTangents=ModelImporterTangents.CalculateMikk;
             var model=AssetDatabase.LoadAssetAtPath<GameObject>(path);
-            foreach(var r in model.GetComponentsInChildren<MeshRenderer>())
+            foreach(var r in model.GetComponentsInChildren<Renderer>())
                 foreach(var m in r.sharedMaterials){
                     var target=AssetDatabase.LoadAssetAtPath<Material>(Folder+m.name+".mat");
                     if(!target)target=AssetDatabase.LoadAssetAtPath<Material>(Room+m.name+".mat");
@@ -189,8 +208,8 @@ public static class PCModels
         var counts=new System.Collections.Generic.Dictionary<string,int>();
         foreach(var model in Resources.LoadAll<GameObject>("Models/Workshop")){
             int triangles=0;
-            foreach(var f in model.GetComponentsInChildren<MeshFilter>()){
-                var mesh=f.sharedMesh;
+            foreach(var f in model.GetComponentsInChildren<Renderer>()){
+                var mesh=f is SkinnedMeshRenderer skin?skin.sharedMesh:f.GetComponent<MeshFilter>().sharedMesh;
                 if(!mesh.HasVertexAttribute(VertexAttribute.TexCoord0))throw new Exception(model.name+" UV");
                 for(int s=0;s<mesh.subMeshCount;s++)triangles+=(int)mesh.GetIndexCount(s)/3;
                 foreach(var m in f.GetComponent<Renderer>().sharedMaterials){
@@ -212,15 +231,30 @@ public static class PCModels
             Debug.Log($"Workshop triangles {model.name} {triangles}");
         }
         if(counts["usb_drive"]>100)throw new Exception("USB triangle budget");
-        int total=counts["usb_drive"]+counts["room_garage"]+counts["workbench"]+counts["intake"]+
-            counts["personal_monitor"]+counts["test_monitor"]+2*(counts["shelf_parts"]+counts["desk_terminal"]+
+        if(counts["wall_clock"]>200)throw new Exception("Clock triangle limit");
+        int total=counts["wall_clock"]+counts["usb_drive"]+counts["room_garage"]+counts["workbench"]+counts["intake"]+
+            2*counts["monitor"]+counts["test_monitor"]+counts["office_keyboard"]+counts["office_mouse"]+
+            counts["shelf_parts"]+counts["living"]+
+            counts["television"]+3*counts["light_switch"]+2*(counts["desk_terminal"]+
             counts["tower"]+counts["keyboard"]+counts["mouse"])+60; // objective and three illuminated edges
         if(counts["part_box"]>120)throw new Exception("Box triangle limit exceeded");
         total+=PartBox.Limit*counts["part_box"]+560; // two sets of four external leads and plugs
-        total+=2*96+2*12+2; // case rings, monitor LEDs and intake overlay
-        int peak=total+counts["tower"]+96;
-        if(peak>18000)throw new Exception("Workshop triangle limit exceeded");
-        Debug.Log($"PASS workshop materials, UV and triangle budget {total}/18000, with ghost {peak}/18000");
+        total+=2*96+3*12+2; // case rings, monitor LEDs and intake overlay
+        int ghost=counts["part_box"];
+        foreach(string model in Carryable.Models)ghost=Math.Max(ghost,counts[model]+(model=="tower"?96:0));
+        int hands=counts["hands_fp"];
+        if(hands>12000)throw new Exception("Hand mesh limit exceeded");
+        foreach(var part in Resources.LoadAll<GameObject>("Models/PC")){
+            if(part.name=="case_mid")continue;
+            int tris=0;
+            foreach(var filter in part.GetComponentsInChildren<MeshFilter>())
+                for(int s=0;s<filter.sharedMesh.subMeshCount;s++)tris+=(int)filter.sharedMesh.GetIndexCount(s)/3;
+            ghost=Math.Max(ghost,tris);
+        }
+        // 460 square decimetres / smallest mouse footprint, plus 32 loose components.
+        int peak=total+ghost+hands+LoosePart.DetailBudget+504*14+256; // steam, mail glyph and damage overlay
+        if(peak>100000)throw new Exception("Workshop triangle limit exceeded");
+        Debug.Log($"PASS workshop materials, UV and triangle budget {total}/100000, with hands, ghost, HD inventory and distance meshes {peak}/100000");
     }
 
     public static void Validate(){
@@ -250,7 +284,7 @@ public static class PCModels
         }
         if(counts["screw"]>80||counts["socket_latch"]>120)throw new Exception("Hardware triangle budget");
         total+=15*counts["screw"]+counts["socket_latch"];
-        if(total>20000)throw new Exception("PC triangle limit exceeded");
-        Debug.Log($"PASS PC materials, pivots and triangle budget {total}/20000");
+        if(total>40000)throw new Exception("PC triangle limit exceeded");
+        Debug.Log($"PASS PC materials, pivots and triangle budget {total}/40000");
     }
 }

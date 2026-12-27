@@ -17,6 +17,16 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Gold
+    second: {fileID: 2100000, guid: 54429d6f2c2d38f4cbc663b4fb119954, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ink
+    second: {fileID: 2100000, guid: e2f185d61c35bd04581cdd5ca5d650ed, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: PCB
     second: {fileID: 2100000, guid: 7f3194b8ae6ff3e41920860b4904b079, type: 2}
   materials:

@@ -37,8 +37,8 @@ public static class Factory
         PlayerSettings.productName = "PC Creator X";
         PlayerSettings.companyName = "PC Creator Mobile";
         AppIcon();
-        PlayerSettings.bundleVersion = "0.5.0";
-        PlayerSettings.Android.bundleVersionCode = 5;
+        PlayerSettings.bundleVersion = "0.6.0";
+        PlayerSettings.Android.bundleVersionCode = 6;
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.pccreatormobile.pccreatorx");
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
         PlayerSettings.allowedAutorotateToPortrait = false;
@@ -87,14 +87,9 @@ public static class Factory
         light.type=LightType.Directional;
         light.shadows=LightShadows.Soft;
         light.shadowStrength=.68f;
-        light.intensity=1.38f;
-        light.color=new Color(1,.91f,.8f);
         light.transform.rotation=Quaternion.Euler(49,26,0);
         RenderSettings.sun=light;
-        RenderSettings.ambientMode=AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor=new Color(.62f,.74f,.87f);
-        RenderSettings.ambientEquatorColor=new Color(.49f,.55f,.64f);
-        RenderSettings.ambientGroundColor=new Color(.34f,.32f,.31f);
+        Garage.Ambient(1,UnityEngine.Object.FindAnyObjectByType<ReflectionProbe>());
         var profile=AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/PCX/Grade.asset");
         if(!profile.TryGet(out Bloom bloom))throw new Exception("Missing workshop Bloom");
         bloom.intensity.Override(.22f);
@@ -103,11 +98,12 @@ public static class Factory
         EditorUtility.SetDirty(bloom);
         var probe=UnityEngine.Object.FindAnyObjectByType<ReflectionProbe>();
         if(!probe)probe=new GameObject("Workshop reflections",typeof(ReflectionProbe)).GetComponent<ReflectionProbe>();
-        probe.transform.position=new Vector3(0,4,-4);
-        probe.center=new Vector3(0,0,-13);
-        probe.size=new Vector3(50,28,44);
+        probe.transform.position=new Vector3(0,4.7f,-27.43f);
+        probe.center=Vector3.zero;
+        probe.size=new Vector3(76,27,64);
+        probe.boxProjection=true;
         probe.resolution=128;
-        probe.farClipPlane=65;
+        probe.farClipPlane=100;
         probe.mode=ReflectionProbeMode.Custom;
         probe.customBakedTexture=AssetDatabase.LoadAssetAtPath<Cubemap>(ProbePath);
         return probe;
@@ -118,9 +114,9 @@ public static class Factory
         var scene=EditorSceneManager.OpenScene(ScenePath);
         var probe=ConfigureLighting();
         probe.customBakedTexture=null;
-        var room=Garage.Build();
+        var room=Garage.Build(false);
         try{
-            if(room.GetComponentsInChildren<Carryable>().Length!=7)throw new Exception("Invalid default garage layout");
+            if(room.GetComponentsInChildren<Carryable>().Length!=4)throw new Exception("Invalid default garage layout");
             foreach(var r in room.GetComponentsInChildren<Renderer>())
                 GameObjectUtility.SetStaticEditorFlags(r.gameObject,StaticEditorFlags.ReflectionProbeStatic);
             if(!Lightmapping.BakeReflectionProbe(probe,ProbePath))throw new Exception("Workshop reflection bake failed");
@@ -140,7 +136,7 @@ public static class Factory
         Checks.Rules();
         Setup();
         Directory.CreateDirectory("Builds");
-        var report = BuildPipeline.BuildPlayer(new[]{ScenePath},"Builds/PC-Creator-X-0.5.0.apk",BuildTarget.Android,BuildOptions.None);
+        var report = BuildPipeline.BuildPlayer(new[]{ScenePath},"Builds/PC-Creator-X-0.6.0.apk",BuildTarget.Android,BuildOptions.None);
         if(report.summary.result!=BuildResult.Succeeded) throw new Exception("APK failed");
         Debug.Log("APK verified by Unity " + report.summary.totalSize);
     }

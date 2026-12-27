@@ -8,7 +8,7 @@ from mathutils import Vector
 OUT = Path(__file__).resolve().parents[2] / "Assets/PCX/Resources/Models/PC"
 OUT.mkdir(parents=True, exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
-MATS = {n: bpy.data.materials.new(n) for n in "Carbon Alloy PCB Copper RGB Glass Amber Steel Oak Mat Wall Floor LED Ink Paper ScreenBlue Peg Teal Compound Warm PrintGPU PrintMB PrintPSU PrintCASE Schematic".split()}
+MATS = {n: bpy.data.materials.new(n) for n in "Carbon Alloy PCB Copper RGB Glass Amber Steel Oak Mat Wall Floor LED Ink Paper ScreenBlue Peg Teal Compound Warm PrintGPU PrintMB PrintPSU PrintCASE Schematic Keys Linen Throw Ash Enamel Neon Ceiling Shade Sunset Sage Skin Nail Sleeve Landscape TaskBulb Cuff IHS Gold FlashLabel".split()}
 counts = {}
 nodes = {}
 
@@ -33,7 +33,7 @@ def solid(mat, verts, faces, bevel=0):
     if bevel:
         edges = {e for v in vs for e in v.link_edges}
         result = bmesh.ops.bevel(bm, geom=vs+list(edges), offset=bevel*.001,
-                                  segments=1, affect='EDGES')
+                                  segments=3 if mat=='Linen' else 1, affect='EDGES')
         for f in result['faces']:
             f.material_index = list(MATS).index(mat)
 
@@ -73,7 +73,7 @@ def round_part(mat, center, r, depth, hole=0, axis='z', n=12):
     solid(mat, a+b+loop(hole,depth/2)+loop(hole,-depth/2), faces)
 
 
-def export(name):
+def export(name,finish=None):
     total, slots = 0, set()
     for label, (mesh, pivot) in nodes.items():
         if not mesh.faces:
@@ -97,10 +97,12 @@ def export(name):
         uv = data.uv_layers.new(name='UVMap')
         for face in data.polygons:
             mat = data.materials[face.material_index].name
+            if mat=='Linen' or name=='hands_fp' or name=='mouse' and mat=='Steel':
+                face.use_smooth=True
             tile = {'PCB':.12,'Carbon':.13,'Alloy':.10,'Peg':.16,'Mat':.24,
-                    'Oak':.8,'Floor':1.2}.get(mat,1)
+                    'Skin':.18,'Sleeve':.26,'Linen':.42,'Throw':.42,'Ash':.74,'Enamel':.45,'Oak':.8,'Floor':1.2}.get(mat,1)
             axis = max(range(3), key=lambda i: abs(face.normal[i]))
-            print_face = mat.startswith('Print') and axis == 0 or mat == 'Schematic' and axis == 1
+            print_face = mat.startswith('Print') and axis == 0 or mat in ('Schematic','Landscape') and axis == 1
             if print_face:
                 pts = [data.vertices[j].co for j in face.vertices]
                 k = 1-axis
@@ -109,8 +111,21 @@ def export(name):
             for i in face.loop_indices:
                 x,y,z = data.vertices[data.loops[i].vertex_index].co + pivot
                 u,v = ((y,z),(x,z),(x,y))[axis]
-                if print_face:
-                    uv.data[i].uv = (.01+.98*((u+right) if axis==0 else (-u-left))/(right-left),.01+.98*(v-low)/(high-low))
+                if mat=='Skin':
+                    uv.data[i].uv=(.5+(-x if label.startswith("Right") else x)/.24,.58+(z-.6*y)/.36)
+                elif mat=='IHS' and axis==1:
+                    uv.data[i].uv=(.5-x/.052,.5+z/.052)
+                elif mat=='FlashLabel' and axis==1:
+                    uv.data[i].uv=(.5-(x+.057)/.066,.5+z/.019)
+                elif mat=='Keys':
+                    uv.data[i].uv = (.5-x/.464,.5-y/.464)
+                elif mat=='Sunset' and axis==1:
+                    uv.data[i].uv = (.5-x/1.16,.5+(z-.41)/.65)
+                elif print_face:
+                    horizontal=((u+right) if axis==0 else (-u-left))/(right-left)
+                    if name=='living' and axis==1:
+                        horizontal=1-horizontal
+                    uv.data[i].uv = (.01+.98*horizontal,.01+.98*(v-low)/(high-low))
                 elif name=='part_box' and axis in (1,2):
                     uv.data[i].uv = (.5-x/.173, .5+(z-.061)/.13 if axis==1 else .5-y/.128)
                 elif label == 'TestScreen' and axis == 1:
@@ -122,6 +137,7 @@ def export(name):
         obj = bpy.data.objects.new(label, data)
         bpy.context.collection.objects.link(obj)
         obj.location = pivot
+        if finish: finish(obj,label)
     bpy.ops.export_scene.fbx(filepath=str(OUT/(name+'.fbx')), object_types={'MESH'},
         axis_forward='-Z', axis_up='Y', global_scale=1, apply_unit_scale=True,
         apply_scale_options='FBX_SCALE_ALL', bake_space_transform=True, bake_anim=False,

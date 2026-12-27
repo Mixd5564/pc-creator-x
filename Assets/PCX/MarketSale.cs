@@ -20,7 +20,7 @@ public partial class Workshop
         Personal.stock[slot*2+(high?1:0)]+=direction*Units(slot);
         spent-=direction*StockCost(slot,high);
     }
-    public bool CheckedPC=>job>=0&&!localPC&&!sandbox&&Ready&&
+    public bool CheckedPC=>missing==0&&job>=0&&!localPC&&!sandbox&&Ready&&
         (Cleaning||checkedForTransport&&!Layout.On(Item.ClientPC,1,this)||os.postPassed&&os.installed&&os.Signal&&PassedBench&&
             (!Cleanup||os.AllConnected)&&(!resale||os.AllConnected&&os.score>0)&&PostFault()==""&&!os.Busy);
     public bool OnIntake=>Layout.On(Item.ClientPC,2,this);
@@ -99,5 +99,39 @@ public partial class PCGame
             Txt("Прибыль  +"+Money(price-home.spent),x+128,y+48,w-274,43,17,okGreen,1);
             Key("Продать",x+w-136,y+27,123,49,()=>SellPC(id),accent,snow,true,18,1,7).name="Продать "+id;
         }
+    }
+}
+public partial class Hands
+{
+    static bool OwnSpare(LoosePart p)=>p.exists&&!p.client&&!p.issued&&!p.original&&LoosePart.Supported(p.slot);
+    public bool CanDiscard=>IsLoose(Held)&&OwnSpare(Part(Held))&&Part(Held).faulty;
+    public bool Discard(){
+        if(!CanDiscard)return false;
+        Consume();return true;
+    }
+    public int OfferUsed(Workshop w){
+        if(!IsLoose(Held)||w.sandbox||w.localPC||w.Layout!=this)return 0;
+        var p=Part(Held);
+        if(!OwnSpare(p)||p.faulty)return 0;
+        return PartCatalog.Get(p.slot,p.high).price*(p.slot==3&&p.sticks==4?2:1)*65/100;
+    }
+    public bool SellHeld(Workshop w){
+        int price=OfferUsed(w);
+        if(price<=0)return false;
+        Consume();w.balance+=price;
+        return true;
+    }
+    // Only the discarded original after a paid repair becomes workshop waste.
+    internal void Scrap(Workshop w,int slot){
+        int i=System.Array.FindIndex(loose,p=>!p.exists);
+        if(i<0)return;
+        loose[i]=new LoosePart{exists=true,faulty=true,slot=slot,high=w.choice[slot]};
+        for(int level=1;level<=4;level++)for(float x=25.2f;x<34.6f;x+=1.8f){
+            var p=new Placement(x,2.25f,0,level);
+            if(!Valid(Item.Loose+i,p,w))continue;
+            loose[i].position=p;
+            return;
+        }
+        loose[i]=default;
     }
 }

@@ -80,3 +80,23 @@ render('box_open', .25, .58, cardboard)
 render('cable_plug', .12, .68, lambda t,w,s:
        .52*click(t, 1360, w)+click(t-.017, 415, s+.25*w)
        +.49*exp(-max(0,t-.017)*49)*tone(max(0,t-.017), 205))
+
+render('switch_click', .105, .61, lambda t,w,s:
+       .65*click(t, 1860, w)+click(t-.014, 575, .75*w+s)
+       +.38*exp(-max(0,t-.014)*64)*tone(max(0,t-.014), 272))
+
+# Household effects use their own seed so selective rebuilds are identical.
+rng.seed(6005)
+render('kettle_boil',2.5,.36,lambda t,w,s:
+       min(1,.12+t*.56)*(.35*w+s+.08*tone(t,460+t*40))*(1+.12*tone(t,4.2))
+       +.18*max(0,tone(t,9+t*2))**8*tone(t,120+t*66)+click(t-2.43,640,w))
+render('microwave_hum',3,.14,lambda t,w,s:
+       .45*tone(t,100)+.19*tone(t,200)+.22*s+.05*tone(t,350))
+render('microwave_ding',1.18,.38,lambda t,w,s:
+       exp(-4.3*t)*(tone(t,1220)+.56*tone(t,1264)+.24*tone(t,3173))+.16*click(t,1100,w))
+render('courier_bell',1.15,.42,lambda t,w,s:
+       (tone(t,607)+.32*tone(t,1263))*exp(-5*t)+.64*(tone(t,454)+.16*s)*exp(-6*max(0,t-.26))*(t>.26))
+render('sip',.53,.29,lambda t,w,s:
+       sin(t*5.92)**2*(s+.14*tone(t,227-74*t))+.24*click(t-.42,158,s))
+render('discard',.39,.42,lambda t,w,s:
+       click(t,212,s)+.72*click(t-.09,347,w)+exp(-12*t)*(.32*s+.44*tone(t,88)))

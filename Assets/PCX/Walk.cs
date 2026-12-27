@@ -17,25 +17,42 @@ public partial class PCGame
     float hintTime;
     Button use,deskLeads;
     Text actionLabel;
-    static Vector3 Spawn=>new Vector3(-4.2f,7.3f,-26.8f);
+    static Vector3 Spawn=>new Vector3(-1.4f,7.3f,-24.6f);
     void SpawnPlayer(){
-        eye=Spawn;yaw=9;pitch=10;stride=0;movement=velocity=Vector2.zero;
+        eye=Spawn;yaw=3;pitch=10;stride=0;movement=velocity=Vector2.zero;
     }
-    static Vector3 LimitPosition(Vector3 p){
-        // The entire bench spans the north wall. Both side racks occupy the same interval.
-        p.z=Mathf.Clamp(p.z,-34.2f,-6.25f);
-        p.x=Mathf.Clamp(p.x,-21.5f,21.5f);
-        if(p.x>19.5f)p.z=Mathf.Min(p.z,-6.8f); // intake bin
-        if(p.z< -13&&p.z> -31)p.x=Mathf.Clamp(p.x,-17.35f,17.35f);
-        return p;
+    LightSwitch aimedSwitch;
+    // Floor footprints expanded by the player's shoulder radius, in decimetres (X,Z).
+    static readonly Rect[] furniture={
+        Rect.MinMaxRect(-23.3f,-6.25f,23.3f,5), // desks
+        Rect.MinMaxRect(-38,-6.1f,-31,5), // bin by the door
+        Rect.MinMaxRect(20,-2.5f,38,5),         // rack
+        Rect.MinMaxRect(-38,-43,-28.3f,-13),  // kitchen and fridge
+        Rect.MinMaxRect(-25.6f,-60,1.7f,-46), // sofa
+        Rect.MinMaxRect(-30.8f,-60,-21.6f,-47.7f), // lamp
+        Rect.MinMaxRect(-18.5f,-43.6f,-1.7f,-33.1f), // coffee table
+        Rect.MinMaxRect(-22,-34.9f,-2,-25.1f) // TV facing the sofa
+    };
+    public static Vector3 WalkStep(Vector3 from,Vector3 step){
+        // Resolve axes separately so a diagonal swipe slides along the free edge.
+        float x=Mathf.Clamp(from.x+step.x,-35,33.4f);
+        foreach(var r in furniture){
+            if(from.z<=r.yMin||from.z>=r.yMax)continue;
+            if(from.x<=r.xMin)x=Mathf.Min(x,r.xMin);
+            if(from.x>=r.xMax)x=Mathf.Max(x,r.xMax);
+        }
+        float z=Mathf.Clamp(from.z+step.z,-56.3f,1.75f);
+        foreach(var r in furniture){
+            if(x<=r.xMin||x>=r.xMax)continue;
+            if(from.z<=r.yMin)z=Mathf.Min(z,r.yMin);
+            if(from.z>=r.yMax)z=Mathf.Max(z,r.yMax);
+        }
+        return new Vector3(x,from.y,z);
     }
     void MovePlayer(Vector2 axes,float dt){
         velocity=Vector2.MoveTowards(velocity,Vector2.ClampMagnitude(axes,1),dt*8);
         var step=Quaternion.Euler(0,yaw,0)*new Vector3(velocity.x,0,velocity.y)*(dt*16.5f);
-        var next=LimitPosition(eye+step);
-        if(Mathf.Abs(next.x-eye.x)>Mathf.Abs(step.x)+.05f){
-            next=LimitPosition(new Vector3(eye.x+step.x,eye.y,eye.z));
-        }
+        var next=WalkStep(eye,step);
         stride+=Vector3.Distance(eye,next)*.57f;
         eye=next;
     }
@@ -55,10 +72,11 @@ public partial class PCGame
             if(keyboard.dKey.isPressed||keyboard.rightArrowKey.isPressed)axes.x+=1;
         }
         MovePlayer(axes,Mathf.Min(.075f,dt));
+        rig.RefreshDetails(eye);
         cam.transform.SetPositionAndRotation(eye+Vector3.up*(Mathf.Sin(stride*2)*velocity.magnitude*.063f),Quaternion.Euler(pitch,yaw,0));
         if(page!=Page.Room)return;
         var goal=Garage.Stations[Garage.Goal(game)];
-        if(!game.Layout.Carrying&&!(game.CheckedPC&&game.Manual&&!game.OnIntake))
+        if(!game.Layout.Carrying&&!Garage.ToIntake(game))
             goal=game.Layout.At(game.job<0||game.CanList?Item.PersonalPC:Item.ClientPC).Position;
         objective.position=goal+new Vector3(0,6.3f+.18f*Mathf.Sin(Time.unscaledTime*2.7f),0);
         objective.rotation=cam.transform.rotation;
@@ -87,8 +105,21 @@ public partial class PCGame
         rig.Highlight(target,dt);
         closest=target;
         if(deskLeads)deskLeads.gameObject.SetActive(target==0||!game.Personal.disk.AllConnected);
+        rig.UpdateRelease(dt);
         Aim(dt);
-        if(keyboard!=null&&keyboard.eKey.wasPressedThisFrame){
+        aimedSwitch=null;
+        var ray=new Ray(cam.transform.position,cam.transform.forward);
+        foreach(var button in rig.switches){
+            button.Animate(dt);
+            if(!game.Layout.Carrying&&aimed<0&&button.Aimed(ray))aimedSwitch=button;
+        }
+        if(aimedSwitch){
+            use.gameObject.SetActive(true);
+            actionLabel.text=aimedSwitch.Caption;
+            swipeHint.alpha=0;
+        }
+        LivingAim(ray);
+        if(!confirmRest&&!busy&&keyboard!=null&&keyboard.eKey.wasPressedThisFrame){
             if(game.Layout.Carrying)PutItem();
             else if(use.gameObject.activeSelf)UseTarget();
             else TakeItem();
@@ -96,10 +127,12 @@ public partial class PCGame
     }
     void Visit(int station){
         if(game.Layout.Carrying)return;
-        if(station==0)OpenPersonal(false);
-        if(station!=1)return;
-        if(game.Layout.Bench(game)==0)OpenPersonal(true);
-        else if(game.Layout.Bench(game)==1)Go(Page.Bench);
+        if(station<0||station>1)return;
+        int pc=game.Layout.Computer(station,game);
+        if(pc==0){
+            if(station==0&&!game.Layout.Office(game)){RearDesk();return;}
+            OpenPersonal(station==1);
+        }else if(pc==1)Go(Page.Bench);
     }
     void OnApplicationFocus(bool focus){
         if(focus||rig==null)return;
@@ -113,6 +146,7 @@ public partial class PCGame
         var view=Panel(0,0,W,H,ink,0);
         view.raycastTarget=true;look=view.gameObject.AddComponent<TouchArea>();
         look.onDelta=RotateView;
+        look.onTap=_=>{if(aimedSwitch)UseTarget();};
         ActionIcon("Пауза",Symbol.Pause,L,Y+25,68,()=>Go(Page.Pause));
         Tile(L+80,Y+25,game.sandbox?242:352,68,ink,.91f);
         Icon(Symbol.House,L+99,Y+43,31,accentText);
@@ -126,7 +160,8 @@ public partial class PCGame
         float start=L+446,width=R-start-245;
         Tile(start,Y+25,width,68,ink,.91f);
         Icon(Symbol.Target,start+14,Y+44,30,accentText);
-        Txt(Garage.Objective(game),start+56,Y+26,width-65,66,21,white,1);
+        var hintText=Txt(Garage.Objective(game),start+56,Y+26,width-65,66,21,white,1);
+        hintText.resizeTextForBestFit=true;hintText.resizeTextMinSize=14;hintText.resizeTextMaxSize=21;
         if(!game.Layout.Carrying){
             if(game.CanHandOver&&game.OnIntake)Btn("Выдать клиенту",L,Y+111,254,64,Finish,true,true,22,"Success");
             else if(game.Layout.Bench(game)>=0)Btn("К верстаку",L,Y+111,254,64,()=>Visit(1));
@@ -165,15 +200,20 @@ public partial class PCGame
         stick.onRelease=()=>{movement=Vector2.zero;if(knob)knob.anchoredPosition=new Vector2(cx-45,-cy+45);};
         closest=-2;
         aimed=-2;
+        aimedSwitch=null;
         use=Btn("",W/2-233,H-Y-111,273,71,UseTarget);
         use.name="Использовать";
         Icon(Symbol.Target,15,20,30,blue,use.transform);
         actionLabel=Txt("",53,0,209,71,21,white,1,A.MiddleLeft,use.transform);
+        actionLabel.resizeTextForBestFit=true;
+        actionLabel.resizeTextMinSize=15;
+        actionLabel.resizeTextMaxSize=21;
         CarryHud();
         var hint=Tile(R-300,H-Y-106,300,69,ink,.78f);
         swipeHint=hint.gameObject.AddComponent<CanvasGroup>();hintTime=5;
         Icon(Symbol.Arrows,17,19,30,white,hint.transform);
         Txt("Проведите для обзора",60,0,230,69,19,white,1,A.MiddleLeft,hint.transform);
+        LivingHud();
     }
     void Pause(){
         Panel(0,0,W,H,ink,.7f);

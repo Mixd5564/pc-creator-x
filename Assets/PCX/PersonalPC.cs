@@ -4,6 +4,8 @@ using UnityEngine;
 [Serializable]
 public sealed class PersonalRig
 {
+    public int missing;
+    public bool open;
     public int original=0b1011011; // board, CPU, memory, disk and graphics
     static readonly PartInfo[] starter={
         new(){brand="PCX",name="G31",year=2008,socket="775",specLine="LGA 775"},
@@ -33,7 +35,7 @@ public sealed class PersonalRig
         return Available(slot,high)>0?"":"Нет на складе";
     }
     public bool Swap(Workshop owner,int slot,bool high){
-        if(slot<0||slot>=9||high&&!PartCatalog.HasPro(slot)||!owner.Layout.On(Item.PersonalPC,1,owner)||Problem(slot,high)!="")return false;
+        if(missing!=0||slot<0||slot>=9||high&&!PartCatalog.HasPro(slot)||!owner.Layout.On(Item.PersonalPC,1,owner)||Problem(slot,high)!="")return false;
         void Exchange(int id){
             stock[id*2+(high?1:0)]--;
             if(!Original(id)&&id!=2)stock[id*2+(parts[id]?1:0)]++;
@@ -60,6 +62,8 @@ public partial class Workshop
                 if(job>=0)layout.items[1]=new Placement(0,0);
             }
             if(layout.boxes?.Length!=PartBox.Limit)layout.boxes=new PartBox[PartBox.Limit];
+            if(layout.pro?.Length!=3)layout.pro=new Placement[3];
+            if(layout.loose?.Length!=LoosePart.Limit||layout.copies==null||layout.additional?.Length!=6)layout.EnsureStorage();
             return layout;
         }
     }
@@ -75,7 +79,7 @@ public partial class Workshop
         var pc=Personal;
         pc.disk.personal=true;
         return new Workshop{localPC=true,personalRig=pc,job=0,step=9,choice=pc.parts,sticks=pc.sticks,cableColor=pc.cable,
-            difficulty=difficulty,paste=.78f,os=pc.disk,day=day,startYear=startYear,done=done};
+            difficulty=difficulty,paste=.78f,os=pc.disk,day=day,startYear=startYear,done=done,shiftStart=shiftStart,energySeconds=energySeconds};
     }
 }
 
@@ -86,11 +90,13 @@ public partial class PCGame
     int upgradeSlot=1,storeSlot=1;
 
     void OpenPersonal(bool bench){
-        if(game.Layout.Carrying||!(bench?game.Layout.Bench(game)==0:game.Layout.Office(game)))return;
-        if(!bench&&!game.Personal.disk.Connected(0)){RearDesk();return;}
+        int table=game.Layout.At(Item.PersonalPC).Table;
+        if(game.Layout.Carrying||table>1||bench&&table!=1)return;
+        if(!bench&&!game.Personal.disk.Connected(0)){if(table==0)RearDesk();else OpenPersonal(true);return;}
+        if(!bench&&game.Personal.missing!=0){Go(Page.NoSignal);return;}
         var view=game.PersonalComputer();
         if(!bench&&(!view.os.Power(view)||!view.os.Boot()||view.os.page!=OSPage.Desktop))return;
-        home=game;game=view;caseOpen=false;
+        home=game;game=view;caseOpen=home.Personal.open;
         Go(bench?Page.Bench:Page.Monitor);
     }
     void PersonalBench(){
@@ -103,7 +109,7 @@ public partial class PCGame
         Txt("Личный ПК",L+74,Y+6,200,62,25,white,2);
         CableButton(R-754,Y+9,241);
         RGBButton(R-502,Y+10,214,false);
-        Btn(caseOpen?"Закрыть корпус":"Открыть корпус",R-276,Y+9,276,58,()=>{caseOpen=!caseOpen;pending=false;Draw();},!caseOpen);
+        Btn(caseOpen?"Закрыть корпус":"Открыть корпус",R-276,Y+9,276,58,()=>{home.Personal.open=caseOpen=!caseOpen;Save();pending=false;Draw();},!caseOpen);
         BarSurface(y,H-y);
         Views();
         if(!pending)RearButton(y-80);

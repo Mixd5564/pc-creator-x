@@ -51,7 +51,7 @@ public partial class Workshop
         action==AssemblyAction.Tighten||action==AssemblyAction.Loosen;
     public bool Loosening=>action==AssemblyAction.UnscrewGlass||action==AssemblyAction.Loosen;
     public bool Wiring=>action==AssemblyAction.Connect||action==AssemblyAction.Disconnect;
-    public bool CanUndo=>Hardware&&step>0&&!removing&&(action==AssemblyAction.Select||
+    public bool CanUndo=>missing==0&&Hardware&&step>0&&!removing&&(action==AssemblyAction.Select||
         action==AssemblyAction.InstallGlass||action==AssemblyAction.OpenLatch||
         action==AssemblyAction.Paste||action==AssemblyAction.Connect);
     public const int Glass=9;
@@ -182,7 +182,8 @@ public partial class Workshop
         step--;
         if(job==0&&step==4){int wires=os.unplugged;os=VirtualOS.ForJob(0,0);os.unplugged=wires;}
         int price=Cost(choice[Part]);
-        if(resale)MoveStock(Part,choice[Part],1);
+        if((fromStock&(1<<Part))!=0)ReturnStock(Part);
+        else if(resale)MoveStock(Part,choice[Part],1);
         else {balance+=price;spent-=price;}
         choice[Part]=false;
         removing=false;

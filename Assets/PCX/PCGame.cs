@@ -9,7 +9,7 @@ using A=UnityEngine.TextAnchor;
 
 public partial class PCGame : MonoBehaviour
 {
-    enum Page {Menu,Options,Help,Bench,Receipt,Room,Pause,Create,Monitor}
+    enum Page {Menu,Options,Help,Bench,Receipt,Room,Pause,Create,Monitor,NoSignal}
     Page page;
     Workshop career,free,game;
     bool sound,busy,pending,pro;
@@ -23,13 +23,14 @@ public partial class PCGame : MonoBehaviour
     static void Boot(){
         if(SceneManager.GetActiveScene().name=="Workshop")new GameObject("PC Creator X").AddComponent<PCGame>().Init();
     }
-    static Workshop Load(string key){
+    public static Workshop Load(string key){
         try{
             var saved=JsonUtility.FromJson<Workshop>(PlayerPrefs.GetString(key,""))??new Workshop();
             if(saved.startYear<Workshop.FirstYear)saved.startYear=Workshop.FirstYear;
             if(saved.job==0&&saved.step>=3&&saved.paste==0)saved.paste=.78f;
             saved.RestoreOS();
-            _=saved.Layout;_=saved.Personal;
+            _=saved.Personal;
+            saved.Layout.Restore(saved);
             if(saved.Cleaning&&saved.dust?.Length!=Workshop.Zones)saved.StartDust(saved.step);
             return saved;
         }
@@ -67,6 +68,7 @@ public partial class PCGame : MonoBehaviour
     void Play(bool sandbox){
         game=sandbox?free:career;
         if(sandbox&&game.job<0)game.StartJob(0);
+        rig.living.kitchen.Reset();
         SpawnPlayer();Go(Page.Room);
     }
     void Go(Page p){
@@ -78,6 +80,7 @@ public partial class PCGame : MonoBehaviour
         bool switchView=(page==Page.Room||p==Page.Room||page==Page.Menu||p==Page.Menu)&&page!=p;
         movement=velocity=Vector2.zero;confirmCancel=false;startOpen=minimized=false;
         inspected=-1;pending=false;notice="";page=p;rig.ResetCamera(p==Page.Bench);orderOpen=false;
+        componentList=false;
         Draw();
         if(switchView&&!Application.isBatchMode){
             var shade=Panel(0,0,W,H,0x080a11,.8f);
@@ -91,13 +94,15 @@ public partial class PCGame : MonoBehaviour
         if(page==Page.Monitor&&startOpen){startOpen=false;Draw();return;}
         if(page==Page.Bench&&rearMode&&!deskMode){rearMode=false;rig.QuickView(0);Draw();return;}
         if(page==Page.Bench&&pending&&!confirmCancel){pending=false;notice="";Draw();return;}
+        if(inspecting){EndInspection();return;}
+        if(confirmRest){confirmRest=false;Draw();return;}
         if(confirmCancel){confirmCancel=false;Draw();return;}
         switch(page){
             case Page.Monitor:Go(game.localPC?Page.Room:Page.Bench);break;
             case Page.Menu:Application.Quit();break;
             case Page.Options:Go(settingsOrigin);break;
             case Page.Room:Go(Page.Pause);break;
-            case Page.Pause:case Page.Receipt:case Page.Bench:Go(Page.Room);break;
+            case Page.Pause:case Page.Receipt:case Page.Bench:case Page.NoSignal:Go(Page.Room);break;
             default:Go(Page.Menu);break;
         }
     }
@@ -116,14 +121,15 @@ public partial class PCGame : MonoBehaviour
         rig.running=!atPC||game.os.Powered;
         rig.Monitor(atPC?game.os:null,page==Page.Bench&&!game.localPC&&!game.Cleaning&&(game.Ready||game.Service||game.Repair&&!game.Working),atPC&&game.os.Powered?Wallpaper:null);
         var owner=home??game;
+        if(owner!=null&&rearMode)owner.Layout.SyncPorts(owner);
         bool inWorkshop=walking||page==Page.Bench||page==Page.Monitor;
         rig.Arrange(inWorkshop?owner:null,walking,page==Page.Bench||page==Page.Monitor,
-            inWorkshop?Background(owner.Personal.disk.wallpaper):null,deskMode);
+            inWorkshop?Background(owner.Personal.disk.wallpaper):null,(page==Page.Bench||page==Page.Monitor)&&game.localPC);
         rig.RouteCords(inWorkshop?owner:null,rearMode);
         if(atPC)ShowOrder();else rig.Show(9);
         if(atPC&&game.Cleaning)rig.DisplayDust(game);
         switch(page){
-            case Page.Room:Room();WalkFrame(0);break;
+            case Page.Room:if(inspecting)InspectHud();else {Room();WalkFrame(0);}break;
             case Page.Pause:WalkFrame(0);Pause();break;
             case Page.Menu:Menu();break;
             case Page.Create:CareerSetup();break;
@@ -131,13 +137,17 @@ public partial class PCGame : MonoBehaviour
             case Page.Help:Help();break;
             case Page.Bench:if(rearMode)RearUI();else if(game.localPC)PersonalBench();else Bench();break;
             case Page.Monitor:MonitorUI();break;
+            case Page.NoSignal:SignalUI();break;
             case Page.Receipt:Receipt();break;
         }
-        FpsOverlay();
+        FpsOverlay();AmbientHud();
         bool bench=page==Page.Bench&&!confirmCancel;
         rig.benchView=page==Page.Bench;
         rig.Controls(atPC?game:null,bench&&!rearMode,pending,notice!="",upgradeSlot);
         if(bench&&game.localPC)rig.OpenPersonal(caseOpen&&!rearMode);
+        if(bench&&!game.localPC&&game.openClient)rig.OpenPersonal(true);
+        if(bench&&!rearMode&&!pending&&!orderOpen&&!game.Working&&!game.Cleaning)ComponentMenu(owner);
+        rig.PanelState(bench&&!rearMode&&(game.localPC?caseOpen:game.openClient||!game.GlassOn));
         rig.PreviewPart(bench&&pending&&!rearMode?game:null,upgradeSlot,pro);
         rig.Tick(Center,page==Page.Menu,walking);TrackPorts();
     }
@@ -152,9 +162,17 @@ public partial class PCGame : MonoBehaviour
             else if(page==Page.Monitor&&OS.page==OSPage.Bios&&keyboard.f10Key.wasPressedThisFrame)SaveFirmware();
             else if(keyboard.escapeKey.wasPressedThisFrame)Back();
         }
-        if(page==Page.Pause)return;
+        if(page==Page.Pause||page==Page.Room&&(confirmRest||busy))return;
+        if(page==Page.Room||page==Page.Bench||page==Page.Monitor){
+            var owner=home??game;
+            owner.SpendEnergy(Time.unscaledDeltaTime);
+            if(game.localPC)game.energySeconds=owner.energySeconds;
+            EnergyTimer(owner);
+            rig.living.kitchen.Tick(Time.unscaledDeltaTime,fx);
+        }
         if(game?.os!=null&&(game.os.Starting||game.os.Busy||game.os.TimedBios(game)))AdvanceOS(Time.unscaledDeltaTime);
         if(page==Page.Room){
+            if(inspecting)return;
             rig.Tick(Center,false,true);WalkFrame(Time.unscaledDeltaTime);return;
         }
         if(page==Page.Bench&&!busy&&!confirmCancel){
@@ -256,7 +274,7 @@ public partial class PCGame : MonoBehaviour
         }
         if(notice!=""||game.Hot&&!game.Repair){
             Tile(W/2-235,Y+85,470,52,0x752d2c);
-            Txt(notice!=""?notice:"Риск перегрева! Проверьте пасту.",W/2-227,Y+85,454,52,20,0xffffff,1,A.MiddleCenter);
+            Txt(notice!=""?notice:"Риск перегрева! Проверьте пасту.",W/2-227,Y+85,454,52,notice==Garage.KitHint?16:20,0xffffff,1,A.MiddleCenter);
         }
         if(orderOpen){
             float x=R-321,y=Y+87;
@@ -288,8 +306,7 @@ public partial class PCGame : MonoBehaviour
         guideWidth=R-L-(cable?555:315);
         if(cable)CableButton(R-534,y+24,230);
         string hint=game.action!=AssemblyAction.Select?Instruction():
-            game.CheckedPC&&game.Manual?"Перенесите ПК на приёмку":
-            game.CanList?"Откройте Барахолку на личном ПК":
+            Garage.ToIntake(game)||game.CanList?Garage.Objective(game):
             game.resale&&game.Ready&&!OS.AllConnected?"Подключите все задние кабели":
             game.resale&&OS.installed&&OS.score==0?"Пройдите тест Bench3D":
             game.Cleanup&&!OS.AllConnected?"Подключите все задние кабели":

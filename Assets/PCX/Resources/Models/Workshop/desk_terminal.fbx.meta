@@ -7,8 +7,18 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Alloy
+    second: {fileID: 2100000, guid: 99ec0eab526117641a69cb64e378e93d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Amber
     second: {fileID: 2100000, guid: ff13819af94f43f4f96392ece6c5c6c4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ceiling
+    second: {fileID: 2100000, guid: 506a35e03a3cbf34b90e589bcb500a83, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule

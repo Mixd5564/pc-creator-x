@@ -5,6 +5,8 @@ from math import cos, sin, tau
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import geometry
+from generate_parts import hd
 from geometry import box, chassis, counts, export, node, prism, radial, round_part, solid
 
 def fan(center, r, axis='z', suffix='', light=True):
@@ -14,12 +16,13 @@ def fan(center, r, axis='z', suffix='', light=True):
         round_part('RGB', radial(center,axis,0,0,5.6*sign), .97*r, 1, .9*r, axis, 32)
     node('FanBlade'+suffix, center)
     round_part('Alloy', center, .22*r, 9, axis=axis, n=16)
-    for i in range(9):
+    blades=11 if axis=='y' or axis=='x' and center[0]==43 else 9
+    for i in range(blades):
         def blade(t):
-            return [radial(center,axis,r*s*cos(a+i*tau/9),r*s*sin(a+i*tau/9),t+pitch)
+            return [radial(center,axis,r*s*cos(a+i*tau/blades),r*s*sin(a+i*tau/blades),t+pitch)
                     for s,a,pitch in [(.18,0,1),(.51,.08,1),(.84,.34,1),
-                                      (.81,.72,-1),(.48,.49,-1),(.18,.36,-1)]]
-        prism('Carbon', blade(-.9), blade(.9))
+                                      (.81,.65,-1),(.48,.49,-1),(.18,.36,-1)]]
+        prism('Steel' if axis=='y' else 'Carbon', blade(-.9), blade(.9))
     node('Body')
 
 
@@ -71,10 +74,10 @@ for pro in (False,True):
     box(C,-91,133,-14,31,16,16)
     for i in range(4):
         box(K,-103+i*8,133,-23,4,9,2)
+    hd(geometry,'mb',pro)
     export('mb_pro' if pro else 'mb_base')
 
-box(P,0,0,-2,61,61,4)
-box(A,0,0,-7,54,54,6,2)
+hd(geometry,'cpu')
 export('cpu')
 round_part('Compound',(0,0,-1),10,2,n=16)
 export('paste')
@@ -87,14 +90,13 @@ for pro in (False,True):
     if pro:
         node('RGBStrip')
         box('RGB',0,0,-45,9,133,6,2)
+    hd(geometry,'ram',pro)
     export('ram_pro' if pro else 'ram_base')
 
 box(P,54,0,-2,108,23,4)
 for x in (16,42,68,91):
     box(C,x,0,-6,18,18,4)
-box(A,60,0,-9,64,20,2)
-for i in range(9):
-    box(C,32+i*7,0,-11,3,18,2)
+hd(geometry,'ssd')
 round_part(A,(105,0,-6),4,4,2,n=8)
 export('ssd_m2')
 
@@ -106,7 +108,7 @@ for pro in (False,True):
         round_part(K,(x,0,-13),3,64,axis='y',n=8)
         for side in (-1,1):
             round_part(K,(x,side*32,-58),3,94,n=8)
-    layers=22 if pro else 16
+    layers=33 if pro else 28
     for i in range(layers):
         box(A,-5,0,-22-i*76/(layers-1),81,92,1.65)
     box(C,-5,0,-100,82,94,3,1)
@@ -115,6 +117,7 @@ for pro in (False,True):
     for side in (-1,1):
         box(A,37,side*39,-60,5,7,78)
     fan((43,0,-60),44,'x')
+    hd(geometry,'cooler',pro)
     export('cooler_pro' if pro else 'cooler_base')
 
 # PCIe connector datum. Both cards share the same power lead location.
@@ -127,7 +130,7 @@ for pro in (False,True):
     for i in range(40):
         box(A,-85+i*(length-14)/39,-12,-122,3,21,6)
     box(C,mid,-20,-128,length,15,7,2)
-    box(C,mid,-29,-65,length,5,116,1)
+    box('Ink',mid,-29,-65,length,5,116,1)
     box(C,148,5,-112,26,12,21,2)
     for i in range(8):
         box(C,-66+i*10,5,-65,4,1,82)
@@ -135,6 +138,7 @@ for pro in (False,True):
         fan((-36+i*(107 if pro else 134),-38,-65),50,'y','_'+str(i),False)
     node('RGBStrip')
     box('RGB',mid,-13,-132,length-24,3,2)
+    hd(geometry,'gpu',pro)
     export('gpu_pro' if pro else 'gpu_base')
 
 for pro in (False,True):
@@ -164,6 +168,7 @@ for pro in (False,True):
             box('Ink',119+i*18,24+j*20,-86,15,14,6,1)
             for k in (-1,1):
                 box(K,119+i*18+k*3,24+j*20,-90,3,7,2)
+    hd(geometry,'psu',pro)
     export('psu_pro' if pro else 'psu_base')
 
 
@@ -208,6 +213,6 @@ box(C,6,-68,0,16,6,6)
 export('socket_latch')
 assert counts['screw']<=80 and counts['socket_latch']<=120
 total = sum(counts.values())+14*counts['screw']-sum(min(counts[k+'_base'],counts[k+'_pro'])
-    for k in ('ram','mb','gpu','psu','cooler'))+max(counts['ram_base'],counts['ram_pro'])
+    for k in ('ram','mb','gpu','psu','cooler'))+3*max(counts['ram_base'],counts['ram_pro'])
 print('MAX BUILD', total)
-assert total <= 20000
+assert total <= 40000

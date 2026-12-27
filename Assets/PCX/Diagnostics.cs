@@ -29,6 +29,7 @@ public partial class Workshop
         paste=breakdown==Breakdown.OverheatCPU?.1f:.78f;
     }
     public bool BeginRepair(int index){
+        if(missing!=0)return false;
         if(!Broken||Working||os.Busy||index<0||index>=Components.Length)return false;
         os.HardwareChanged();repairIndex=index;removed=false;
         if(Real)Screws(AssemblyAction.UnscrewGlass,Glass);

@@ -60,7 +60,12 @@ internal sealed partial class Rig
     public void Controls(Workshop w,bool interactive,bool pending,bool error,int upgradeSlot){
         foreach(var hit in targets)hit.gameObject.SetActive(false);
         targetCount=0;
-        glassScrews=interactive&&w!=null&&w.Screwing&&w.fastenerPart==Workshop.Glass;
+        bool glassView=interactive&&w!=null&&w.Screwing&&w.fastenerPart==Workshop.Glass;
+        if(glassView!=glassScrews&&preset==0){
+            angle=glassView?0:13;
+            elapsed=1;
+        }
+        glassScrews=glassView;
         bool rear=interactive&&w!=null&&w.Screwing&&w.fastenerPart==7;
         if(rear&&!rearView){savedAngle=angle;Adjust(0,1);angle=-55;}
         if(!rear&&rearView&&interactive)angle=savedAngle;
@@ -167,7 +172,9 @@ internal sealed partial class Rig
         if(!w.Screwing&&w.action!=AssemblyAction.RemoveGlass&&w.action!=AssemblyAction.InstallGlass&&
            w.action!=AssemblyAction.OpenLatch&&w.action!=AssemblyAction.ReleaseCpu&&w.action!=AssemblyAction.CloseLatch)yield break;
         targets[index].gameObject.SetActive(false);
-        for(float t=0;;t+=Time.unscaledDeltaTime*4){
+        manualPanel=w.action==AssemblyAction.RemoveGlass||w.action==AssemblyAction.InstallGlass;
+        float speed=manualPanel?2.35f:w.Screwing?2.85f*w.ScrewSpeed:4;
+        for(float t=0;;t+=Time.unscaledDeltaTime*speed){
             float f=Mathf.SmoothStep(0,1,t);
             if(w.Screwing){
                 int n=System.Array.IndexOf(Groups,w.fastenerPart)+index;
@@ -176,13 +183,58 @@ internal sealed partial class Rig
                 float travel=w.Loosening?f:1-f;
                 screw.localRotation=ScrewRotation(n)*Quaternion.Euler(0,0,travel*720);
                 screw.localPosition=Mounts[n]*.01f-ScrewRotation(n)*V.forward*(travel*.23f);
+                DriverAt(screw);
             }else if(w.action==AssemblyAction.RemoveGlass||w.action==AssemblyAction.InstallGlass){
-                glass.SetActive(true);
-                float shift=w.action==AssemblyAction.RemoveGlass?f:1-f;
-                glass.transform.localPosition=new V(-.44f*shift,0,-.055f*Mathf.Min(1,shift*5));
+                panelTravel=w.action==AssemblyAction.RemoveGlass?f:1-f;
+                ParkPanel(panelTravel);
             }else latch.localRotation=Quaternion.Euler(95*(w.action==AssemblyAction.CloseLatch?1-f:f),0,0);
             if(t>=1)break;
             yield return null;
         }
+        manualPanel=false;
+        if(driver)driver.gameObject.SetActive(false);
+    }
+}
+
+internal sealed partial class Rig
+{
+    Transform driver;
+    float panelTravel;
+    bool panelOpen,manualPanel;
+    public void PanelState(bool open){
+        panelOpen=open;
+        if(!benchView||Application.isBatchMode)panelTravel=open?1:0;
+        if(!benchView){
+            glass.transform.localRotation=Quaternion.identity;
+            glass.transform.localPosition=V.zero;
+        }
+    }
+    void ParkPanel(float t){
+        glass.SetActive(true);
+        var pane=glass.transform;
+        PositionPanel(pane,root,t);
+    }
+    static void PositionPanel(Transform pane,Transform support,float t){
+        var center=new V(0,2.32f,-1.07f);
+        float side=support.position.x< -1?1:-1;
+        V stand=new V(Mathf.Clamp(support.position.x+side*4.68f,-4.4f,4.4f),2.16f,2.62f);
+        var q=Quaternion.Slerp(support.rotation,Quaternion.Euler(10,-side*12,0),t);
+        V arc=new V(0,.6f,-2.16f)*Mathf.Sin(t*Mathf.PI);
+        var at=V.Lerp(support.position+support.rotation*center,stand,t)+arc;
+        pane.SetPositionAndRotation(at-q*center,q);
+    }
+    void UpdatePanel(){
+        if(!benchView||manualPanel)return;
+        panelTravel=Mathf.MoveTowards(panelTravel,panelOpen?1:0,Time.unscaledDeltaTime*2.35f);
+        ParkPanel(Mathf.SmoothStep(0,1,panelTravel));
+    }
+    void DriverAt(Transform screw){
+        if(!driver){
+            driver=Object.Instantiate(Resources.Load<GameObject>("Models/Workshop/driver"),room,false).transform;
+            driver.localScale=new V(8,14,8);
+        }
+        driver.gameObject.SetActive(true);
+        // The FBX origin is the bit. Local +Y runs from the bit to the handle.
+        driver.SetPositionAndRotation(screw.position,screw.rotation*Quaternion.Euler(-90,0,0));
     }
 }
