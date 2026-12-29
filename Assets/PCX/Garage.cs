@@ -79,32 +79,98 @@ public static class Garage
         marker.GetComponent<Renderer>().shadowCastingMode=ShadowCastingMode.Off;
         return marker;
     }
-    public static void Ambient(float day,ReflectionProbe probe){
+    public static void Ambient(float day,ReflectionProbe probe,float warmth=0){
         if(RenderSettings.sun){
-            RenderSettings.sun.intensity=Mathf.Lerp(.36f,1.12f,day);
+            RenderSettings.sun.intensity=Mathf.Lerp(.43f,1.12f,day);
             RenderSettings.sun.color=Color.Lerp(new Color(.61f,.73f,1),new Color(.92f,.96f,1),day);
         }
+        if(RenderSettings.sun&&warmth>0)
+            RenderSettings.sun.color=Color.Lerp(RenderSettings.sun.color,new Color(1,.58f,.33f),warmth);
         RenderSettings.ambientMode=AmbientMode.Trilight;
         RenderSettings.ambientIntensity=Mathf.Lerp(.18f,1,day);
-        RenderSettings.ambientSkyColor=Color.Lerp(new Color(.21f,.27f,.41f),new Color(.55f,.65f,.79f),day);
-        RenderSettings.ambientEquatorColor=Color.Lerp(new Color(.11f,.15f,.23f),new Color(.42f,.48f,.55f),day);
-        RenderSettings.ambientGroundColor=Color.Lerp(new Color(.029f,.025f,.055f),new Color(.33f,.28f,.25f),day);
+        RenderSettings.ambientSkyColor=Color.Lerp(new Color(.43f,.48f,.6f),new Color(.89f,.94f,1f),day);
+        RenderSettings.ambientEquatorColor=Color.Lerp(new Color(.29f,.34f,.45f),new Color(.73f,.78f,.85f),day);
+        RenderSettings.ambientGroundColor=Color.Lerp(new Color(.118f,.129f,.19f),new Color(.58f,.52f,.47f),day);
+        if(warmth>0){
+            RenderSettings.ambientSkyColor=Color.Lerp(RenderSettings.ambientSkyColor,new Color(.63f,.44f,.56f),warmth);
+            RenderSettings.ambientEquatorColor=Color.Lerp(RenderSettings.ambientEquatorColor,new Color(.48f,.29f,.22f),warmth);
+        }
         RenderSettings.reflectionIntensity=Mathf.Lerp(.035f,.72f,day);
         if(probe)probe.intensity=Mathf.Lerp(.065f,1,day);
     }
 
+    public static float ShadowDistance(Transform room){
+        var walls=room.Find("room_garage").GetComponentsInChildren<Renderer>(true);
+        var bounds=walls[0].bounds;
+        foreach(var wall in walls)bounds.Encapsulate(wall.bounds);
+        // Reserve the last 20% for URP cascade blending and round up to 8 decimetres.
+        float distance=8*Mathf.Ceil(bounds.size.magnitude*1.25f/8);
+        Debug.Log($"Garage bounds {bounds.size}, diagonal {bounds.size.magnitude:F2}, shadows {distance}");
+        return distance;
+    }
+    public static void Combine(Transform room){
+        var fixedObjects=new System.Collections.Generic.List<GameObject>();
+        foreach(Transform model in room){
+            if(!StaticModel(model.name))continue;
+            foreach(var r in model.GetComponentsInChildren<MeshRenderer>()){
+                // Moving tools, appliances and switchable props keep independent transforms.
+                if(r.name is "Body" or "Outer" or "ESDMat"||r.transform==model)
+                    fixedObjects.Add(r.gameObject);
+            }
+        }
+        StaticBatchingUtility.Combine(fixedObjects.ToArray(),room.gameObject);
+    }
+    public static void NoCast(Transform model){
+        foreach(var r in model.GetComponentsInChildren<Renderer>(true))r.shadowCastingMode=ShadowCastingMode.Off;
+    }
+    // Casters follow their parent in metres. Only the shell plates shadow the open interior.
+    public static void Caster(Transform model,string id){
+        var mesh=new Metal();
+        void Box(float x,float y,float z,float w,float h,float d)=>mesh.Box(x,y,z,w,h,d,0xffffff);
+        switch(id){
+            case "tower":
+                Box(0,.232f,.086f,.41f,.414f,.016f);
+                Box(0,.442f,0,.424f,.016f,.208f);
+                Box(0,.022f,0,.424f,.016f,.208f);
+                Box(.202f,.232f,0,.014f,.41f,.196f);
+                break;
+            case "monitor":Box(0,.334f,0,.694f,.412f,.04f);break;
+            case "test_monitor":Box(0,.2f,0,.318f,.19f,.04f);break;
+            case "workbench":case "desk_terminal":
+                Box(0,-.054f,.041f,1.33f,.108f,.79f);
+                Box(0,.908f,.328f,1.25f,.332f,.205f);
+                for(int s=-1;s<=1;s+=2)for(int z=-1;z<=1;z+=2)Box(.607f*s,-.482f,.037f+z*.323f,.072f,.748f,.072f);
+                if(id=="desk_terminal")Box(-.46f,-.453f,.03f,.30f,.68f,.6f);
+                break;
+            case "shelf_parts":
+                for(int i=0;i<4;i++)Box(0,-.811f+.6f*i,0,.4f,.036f,1.37f);
+                break;
+            case "living":
+                Box(-1.2f,-.58f,-5.38f,2.19f,.43f,.88f);
+                Box(-1.2f,-.25f,-5.73f,2.19f,.81f,.22f);
+                Box(-3.46f,-.43f,-3.07f,.55f,.86f,1.93f);
+                break;
+            default:return;
+        }
+        var caster=mesh.Bake("Shadow hull",model,Resources.Load<Material>("Models/PC/Powder")).GetComponent<Renderer>();
+        caster.shadowCastingMode=ShadowCastingMode.ShadowsOnly;
+        caster.receiveShadows=false;
+    }
+
+    public static bool StaticModel(string id)=>id is "room_garage" or "workbench" or "desk_terminal" or "living" or "intake" or "shelf_parts";
+
     public static GameObject Build(bool loadLights=true){
-        var room=new GameObject("Garage");
+        var room=new GameObject("Garage",typeof(WorkshopMaterials));
         Transform Place(string id,float x=0,float z=0){
             var obj=Object.Instantiate(Resources.Load<GameObject>("Models/Workshop/"+id),room.transform,false);
             obj.name=id;
             obj.transform.localScale*=10;
             obj.transform.localPosition=new V(x,0,z);
+            NoCast(obj.transform);
+            Caster(obj.transform,id);
             return obj.transform;
         }
-        // Keep the roof and walls from occluding the single directional light.
-        foreach(var r in Place("room_garage").GetComponentsInChildren<Renderer>())
-            r.shadowCastingMode=ShadowCastingMode.Off;
+        Place("room_garage");
         Place("workbench");
         var usb=Place("usb_drive");
         usb.localPosition=new V(-6.34f,.16f,2.9f);
@@ -129,7 +195,7 @@ public static class Garage
         Place("wall_clock",-31.7f,4.46f).localPosition+=V.up*14.46f;
         Place("television",-12,-30).gameObject.AddComponent<LivingProps>().Connect(loadLights);
 
-        Light Lamp(string name,V position,Color tint,float range,float intensity){
+        Light Lamp(string name,V position,Color tint,float range,float intensity,float kelvin=0){
             var lamp=new GameObject(name,typeof(Light)).GetComponent<Light>();
             lamp.transform.SetParent(room.transform,false);
             lamp.transform.localPosition=position;
@@ -137,24 +203,35 @@ public static class Garage
             lamp.range=range;
             lamp.intensity=intensity;
             lamp.color=tint;
+            if(kelvin>0){
+                lamp.useColorTemperature=true;
+                lamp.colorTemperature=kelvin;
+            }
             lamp.shadows=LightShadows.None;
             return lamp;
         }
-        Lamp("Moonlight",new V(-31,5,-10),new Color(.5f,.69f,1),36,107);
-        var overhead=Lamp("Overhead",new V(0,14,-24),new Color(.83f,.92f,1),52,245);
-        var task=Lamp("Task",new V(1.28f,5.13f,2.75f),new Color(1,.69f,.35f),14,84);
+        Lamp("Moonlight",new V(-31,5,-10),new Color(.52f,.68f,1),36,107,8000);
+        var overhead=Lamp("Overhead",new V(-4,15,-32),new Color(.98f,.99f,1),61,440,5400);
+        var task=Lamp("Task",new V(1.28f,5.13f,2.75f),new Color(1,.94f,.84f),14,80,3200);
         task.type=LightType.Spot;
+        task.shadowBias=.08f;
+        task.shadowNormalBias=.18f;
         task.spotAngle=108;
         task.innerSpotAngle=64;
         task.transform.rotation=Quaternion.LookRotation(new V(-1.28f,-5.13f,-3.5f));
-        var floor=Lamp("Reading",new V(-26.2f,5,-52.3f),new Color(1,.65f,.33f),30,177);
+        var floor=Lamp("Reading",new V(-26.2f,5,-52.3f),new Color(1,.91f,.8f),30,177,3200);
         var strip=Lamp("Neon",new V(-2,10.8f,-3.2f),new Color(.13f,.58f,1),36,123);
         void Switch(string id,string label,float x,float z,float yaw,params Light[] lamps){
             var t=Place("light_switch",x,z);
             t.localPosition+=V.up*5.7f;
             t.localScale*=.62f;
             t.localRotation=Quaternion.Euler(0,yaw,0);
-            t.gameObject.AddComponent<LightSwitch>().Connect(id,label,loadLights,lamps);
+            var control=t.gameObject.AddComponent<LightSwitch>();
+            if(id=="main")control.shaft=LightShaft.Create(room.transform,new V(-36.5f,9.7f,-4),
+                new V(-10,-8.6f,-14),new Vector2(17,14),.76f,new Color(.73f,.85f,1,.38f));
+            if(id=="bench")control.shaft=LightShaft.Create(room.transform,task.transform.localPosition,
+                new V(0,.05f,-.7f),new Vector2(7,6),.21f,new Color(1,.53f,.21f,.31f));
+            control.Connect(id,label,loadLights,lamps);
         }
         Switch("main","Основной свет",-26,4.55f,0,overhead);
         Switch("bench","Лампа верстака",-23.5f,4.55f,0,task);

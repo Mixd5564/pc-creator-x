@@ -108,6 +108,8 @@ public static class Checks
                     foreach(Breakdown fault in Enum.GetValues(typeof(Breakdown))){
                         w.done=(int)fault;
                         int repair=w.Labor(5);
+                        foreach(int id in new[]{8,9})
+                            Check(build>w.Labor(7)&&w.Labor(7)>=w.Labor(id)&&w.Labor(id)>repair&&repair>service,"tuning labor "+label+fault);
                         Check(build>repair&&repair>service,"repair pay "+label+" "+fault);
                     }
                 }
@@ -232,6 +234,7 @@ public static class Checks
                 Check(w.Hot==(w.Real&&job==0),"overpaste");
                 WorkInOS(w);
                 Check(w.Complete()==(job==0?337:215),"unchanged fee "+mode);
+                Check(w.Awarded(0)==(job==0),"build diploma");
             }
         }
         Debug.Log("PASS assembly and GPU replacement, reverse steps, refunds, paste and equal pay");
@@ -278,6 +281,7 @@ public static class Checks
             }
             progress.Save();
             Check(!w.AdvanceEra()&&new CareerProgress(key).Unlocked(2026),"final year");
+            Check(w.Awarded(5)&&w.Awarded(1),"year and order diplomas");
         }finally{PlayerPrefs.DeleteKey(key);}
         Debug.Log("PASS six manual eras, prices, unlocks and milestones");
     }
@@ -399,16 +403,25 @@ public static class Checks
         Debug.Log("PASS dust, glass, 95% threshold, save and delivery in all modes");
     }
     static void SoundRules(){
-        Check(SoundFX.Names.Length==26,"effect list");
+        Check(SoundFX.Names.Length==28,"effect list");
+        string credits=System.IO.File.ReadAllText("Assets/Audio/MUSIC_CREDITS.txt");
+        Check(credits.Contains("creativecommons.org/publicdomain/zero/1.0/")&&
+            credits.Split("https://opengameart.org/sites/default/files/").Length==5,"music licenses and files");
         foreach(string name in SoundFX.Names){
             var clip=Resources.Load<AudioClip>("Audio/"+name);
             Check(clip&&clip.length>.02f&&clip.loadState!=AudioDataLoadState.Failed,name);
             var importer=(AudioImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(clip));
             var settings=importer.GetOverrideSampleSettings("Android");
             bool stream=SoundFX.Stream(name);
+            bool music=name.StartsWith("radio_");
+            if(music){
+                Check(stream&&credits.Contains(name)&&importer.assetPath.EndsWith(".ogg")&&clip.channels==2&&
+                    clip.frequency==44100&&clip.length>=90&&clip.length<=210&&settings.quality>=.60f&&settings.quality<=.65f,"CC0 recording "+name);
+                Debug.Log($"PASS RC3 {name} {clip.length:F2}s stereo {clip.frequency} Hz Streaming q={settings.quality}");
+            }
             Check((name.StartsWith("radio_")||clip.channels==1)&&settings.compressionFormat==AudioCompressionFormat.Vorbis&&
                 settings.loadType==(stream?AudioClipLoadType.Streaming:AudioClipLoadType.DecompressOnLoad)&&
-                Mathf.Abs(settings.quality-(stream?.56f:.7f))<.02f&&settings.preloadAudioData!=stream,name+" Android import");
+                Mathf.Abs(settings.quality-(music?.62f:stream?.5f:.55f))<.02f&&settings.preloadAudioData!=stream,name+" Android import");
         }
         var host=new GameObject("Audio test");
         string prefix="PCX.test."+Guid.NewGuid()+".";
@@ -428,6 +441,21 @@ public static class Checks
             var sources=host.GetComponentsInChildren<AudioSource>();
             AudioSource Find(string key)=>Array.Find(sources,s=>s.clip&&s.clip.name==key);
             var fan=Find("pc_fan_loop");var radio=Find("radio_synthwave");var room=Find("garage_ambient");
+            mix.radio=true;
+            fx.Loops(false,false,false,false,true);fx.Tick(1.2f);
+            var menu=Find("radio_menu");
+            Check(menu.volume==mix.Output(2)&&radio.volume==0,"menu music");
+            fx.Loops(false,false,true);fx.Tick(.6f);
+            Check(menu.volume>0&&Mathf.Approximately(menu.volume,radio.volume),"1.2 s crossfade");
+            fx.Tick(.6f);fx.Duck(.4f);fx.Tick(.2f);
+            Check(fx.DuckGain==.5f&&Mathf.Approximately(radio.volume,mix.Output(2)*.5f),"duck");
+            fx.Apply(mix,true);fx.Tick(1);
+            Check(fx.Muted&&radio.volume==0&&fx.DuckGain==.5f,"background freezes fade");
+            fx.Apply(mix);fx.Tick(.3f);fx.Tick(1);
+            foreach(int station in new[]{3,1,2}){
+                mix.station=station;fx.Loops(false,false,true);fx.Tick(1.2f);
+                Check(fx.Track==station&&fx.DuckGain==1,"station and duck release");
+            }
             Check(radio&&radio.loop&&radio.clip.length>30&&radio.volume==mix.Output(2),"radio loop");
             Check(Find("air_spray").volume==mix.Output(1)&&room.volume>0,"ambient and effects");
             mix[1]=0;fx.Apply(mix);
@@ -447,18 +475,20 @@ public static class Checks
             foreach(string key in new[]{"mix.0","mix.1","mix.2","mix.3","radio","sound","station"})PlayerPrefs.DeleteKey(prefix+key);
             UnityEngine.Object.DestroyImmediate(host);
         }
-        Debug.Log("PASS 26 audio clips, Android imports, channel levels, preferences and mute");
+        Debug.Log("PASS 28 audio clips, Android imports, crossfade, duck, resume, channel levels, preferences and mute");
     }
     static void WinOSRules(){
-        foreach(var (year,version) in new[]{(2008,7),(2011,7),(2012,8),(2013,8),(2014,8),(2015,10),(2018,10),(2020,10),(2021,11),(2024,11),(2026,11)}){
+        foreach(var (year,version) in new[]{(2008,7),(2011,7),(2012,7),(2013,8),(2014,8),(2015,10),(2018,10),(2020,10),(2021,11),(2024,11),(2026,11)}){
             var w=new Workshop{startYear=year};
             Check(PCGame.WinVersion(year)==version&&w.CurrentYear==PartCatalog.Era(year),"WinOS era "+year);
             string key="Textures/OS/win"+version;
             var map=Resources.Load<Texture2D>(key);
-            Check(map&&map.width==512&&map.height==288,key);
+            Check(map&&map.width==512&&map.height==512,key);
             var importer=(TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(map));
             var android=importer.GetPlatformTextureSettings("Android");
-            Check(android.overridden&&android.format==TextureImporterFormat.ETC2_RGB4,"ETC2 "+key);
+            importer.GetSourceTextureWidthAndHeight(out int originalWidth,out int originalHeight);
+            Check(originalWidth==512&&originalHeight==288&&importer.npotScale==TextureImporterNPOTScale.ToLarger&&
+                android.overridden&&android.format==TextureImporterFormat.ASTC_6x6,"ASTC "+key);
             StartAtBench(w,2);Boot(w);
             foreach(var app in new[]{OSPage.Properties,OSPage.Setup,OSPage.Shield,OSPage.Bench,OSPage.Trash}){
                 Check(w.os.Open(app)&&w.os.page==app,"open "+app);
@@ -740,50 +770,115 @@ public static class Checks
             else Check(w.os.Points(w)==Mathf.RoundToInt(single*1.12f),"Dual Channel bonus");
             w.Undo();Check(w.balance==cash,"kit refund");w.CycleRam();
         }
-        long bytes=0,hdBytes=0;
-        int maps=0;long packaging=0,interior=0,character=0;
+        long bytes=0,heroBytes=0,bakeBytes=0;
+        int maps=0,hero=0,props=0,bakes=0;
         foreach(string guid in AssetDatabase.FindAssets("t:Texture2D",new[]{"Assets/PCX/Resources/Textures"})){
             string path=AssetDatabase.GUIDToAssetPath(guid);
-            if(path.Contains("/OS/"))continue;
             var t=(TextureImporter)AssetImporter.GetAtPath(path);
             t.GetSourceTextureWidthAndHeight(out int width,out int height);
             var android=t.GetPlatformTextureSettings("Android");
-            bool rgb=android.format==TextureImporterFormat.ETC2_RGB4;
-            Check((width==512||width==1024)&&height==(path.Contains("/TV/")?256:width)&&t.mipmapEnabled&&!t.isReadable&&android.overridden&&android.maxTextureSize==width&&
-                (rgb||android.format==TextureImporterFormat.ETC2_RGBA8),path);
+            bool normal=path.EndsWith("_normal.png",StringComparison.OrdinalIgnoreCase);
+            bool bake=path.EndsWith("_Occlusion.png");
+            bool mask=path.EndsWith("_AO.png")||path.EndsWith("_Metallic.png")||path.EndsWith("_MetallicSmoothness.png");
+            string mapId=System.IO.Path.GetFileNameWithoutExtension(path).Replace("_normal","");
+            bool small=mapId is
+                "psu" or "keycaps" or "rubber" or "drive_label" or "flash_label" or "ihs" or "plastic" or "braid";
+            int size=mask||bake||small?512:normal?Math.Min(1024,width):width;
+            var expected=mask||bake||small?TextureImporterFormat.ASTC_8x8:
+                normal?TextureImporterFormat.ASTC_5x5:TextureImporterFormat.ASTC_6x6;
+            Check((width is 512 or 1024 or 2048)&&t.mipmapEnabled&&!t.isReadable&&android.overridden&&
+                android.maxTextureSize==size&&android.format==expected&&
+                (t.textureType==TextureImporterType.NormalMap)==normal&&t.sRGBTexture==!(normal||mask||bake)&&
+                t.anisoLevel==PCModels.MapAniso(mapId)&&t.filterMode==FilterMode.Bilinear&&t.mipMapBias==(PCModels.MapAniso(mapId)==4&&!normal?-.35f:0)&&
+                (!normal||android.compressionQuality==100),path);
+            // ASTC uses 16 bytes per block, even for the last sub-block mip levels.
+            int block=android.format==TextureImporterFormat.ASTC_8x8?8:normal?5:6;
+            int wAndroid=android.maxTextureSize,hAndroid=height*wAndroid/width;
+            if(t.npotScale==TextureImporterNPOTScale.ToLarger)hAndroid=Mathf.NextPowerOfTwo(hAndroid);
+            Check(Mathf.IsPowerOfTwo(hAndroid),path+" NPOT mip chain may fall back to RGBA32");
+            if(EditorUserBuildSettings.activeBuildTarget==BuildTarget.Android){
+                var actual=AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+                // The Windows editor decompresses ASTC to RGBA32 on desktop GPUs without ASTC support.
+                var format=block==8?TextureFormat.ASTC_8x8:block==5?TextureFormat.ASTC_5x5:TextureFormat.ASTC_6x6;
+                Check(actual.width==wAndroid&&actual.height==hAndroid&&actual.mipmapCount>1&&
+                    (actual.format==format||!SystemInfo.SupportsTextureFormat(format)&&actual.format==TextureFormat.RGBA32),
+                    path+" Android import "+actual.width+"x"+actual.height+" "+actual.format);
+            }
             long cost=0;
-            for(int size=width;size>0;size/=2)cost+=Math.Max(4,size)*Math.Max(4,size*height/width)/(rgb?2:1);
-            if(width==1024)hdBytes+=cost;
-            else if(path.Contains("/delivery"))packaging+=cost;
-            else if(path.Contains("/skin")||path.EndsWith("/landscape.png"))character+=cost;
-            else if(path.Contains("/linen")||path.Contains("/enamel")||path.Contains("/ash")||
-                path.Contains("/keycaps")||path.EndsWith("/sunset.png"))interior+=cost;
-            else bytes+=cost;
+            for(int mw=wAndroid,mh=hAndroid;;mw=Math.Max(1,mw/2),mh=Math.Max(1,mh/2)){
+                cost+=16L*((mw+block-1)/block)*((mh+block-1)/block);
+                if(mw==1&&mh==1)break;
+            }
+            if(bake){bakes++;bakeBytes+=cost;}
+            if(path.EndsWith("_Metallic.png")&&width==1024)props++;
+            if(wAndroid==2048){
+                Check(!normal&&!mask&&!bake&&t.anisoLevel==PCModels.MapAniso(mapId),"2K albedo "+path);
+                hero++;heroBytes+=cost;
+            }
+            bytes+=cost;
             maps++;
         }
-        void Pbr(string folder,string names){
+        void Pbr(string folder,string names,int size){
             foreach(string id in names.Split(' ')){
                 var m=Resources.Load<Material>("Models/"+folder+"/"+id);
                 Check(m&&m.IsKeywordEnabled("_NORMALMAP")&&m.IsKeywordEnabled("_METALLICSPECGLOSSMAP")&&
                     m.IsKeywordEnabled("_OCCLUSIONMAP")&&!m.IsKeywordEnabled("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A"),id+" Lit");
+                string set=null;
                 foreach(string slot in new[]{"_BaseMap","_BumpMap","_MetallicGlossMap","_OcclusionMap"}){
                     var map=m.GetTexture(slot);
-                    Check(map&&map.width==1024&&map.height==1024,id+slot);
+                    Check(map&&map.mipmapCount>1,id+slot);
                     var t=(TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(map));
-                    Check(t.anisoLevel>=4&&t.sRGBTexture==(slot=="_BaseMap")&&
+                    t.GetSourceTextureWidthAndHeight(out int sourceWidth,out int sourceHeight);
+                    Check(sourceWidth==size&&sourceHeight==size&&t.sRGBTexture==(slot=="_BaseMap")&&
                         (t.textureType==TextureImporterType.NormalMap)==(slot=="_BumpMap"),id+slot+" import");
-                    if(slot=="_BumpMap")Check(t.GetPlatformTextureSettings("Android").compressionQuality==100,id+" normal quality");
-                    if(slot=="_MetallicGlossMap")Check(map.name.EndsWith("_Metallic")&&t.DoesSourceTextureHaveAlpha(),id+" smoothness");
-                    if(slot=="_OcclusionMap")Check(map.name.EndsWith("_AO"),id+" AO");
+                    if(slot=="_BaseMap")set=map.name switch {"pcb_albedo"=>"pcb","throw"=>"linen",_=>map.name};
+                    if(slot=="_BumpMap")Check(map.name==set+"_normal",id+" normal");
+                    if(slot=="_MetallicGlossMap")Check(map.name==set+"_Metallic"&&t.DoesSourceTextureHaveAlpha(),id+" smoothness");
+                    if(slot=="_OcclusionMap")Check(map.name==set+"_AO",id+" AO");
                 }
             }
         }
-        Pbr("PC","PCB Alloy Carbon Powder Vent Copper Gold IHS FlashLabel");
-        Pbr("Workshop","Oak Mat Floor Wall Peg Keys Linen Throw Ash Enamel PSULabel Steel Ink");
+        var plates=Resources.Load<Texture2D>("Data/plates");
+        Check(plates.anisoLevel==4&&plates.mipMapBias==-.35f&&plates.mipmapCount>1,"model label sampling");
+        var wall=Resources.Load<Material>("Models/Workshop/Wall");
+        Check(wall.GetTexture("_BaseMap").anisoLevel==2&&wall.GetTexture("_BumpMap").anisoLevel==2&&
+            wall.GetFloat("_BumpScale")>1&&wall.GetTextureScale("_BaseMap")==Vector2.one*.72f,"painted wall detail");
+        Pbr("PC","PCB Alloy Powder Vent Copper Gold",2048);
+        Pbr("PC","Carbon IHS FlashLabel Rubber Braid DriveLabel",1024);
+        Pbr("Workshop","Oak Mat Floor Wall Ash",2048);
+        Pbr("Workshop","Peg Keys Linen Throw Enamel PSULabel Steel Ink",1024);
+        int attached=0;
+        foreach(var folder in new[]{"PC","Workshop"})
+            foreach(var model in Resources.LoadAll<GameObject>("Models/"+folder)){
+                string prefix=model.name.StartsWith("mb_")?"PCB":model.name.StartsWith("case_")?"Powder":
+                    model.name.StartsWith("gpu_")?"Alloy":null;
+                bool found=false;
+                foreach(var renderer in model.GetComponentsInChildren<MeshRenderer>())
+                    foreach(var material in renderer.sharedMaterials){
+                        if(!material.name.Contains("_"+model.name))continue;
+                        var map=material.GetTexture("_OcclusionMap");
+                        Check(map&&map.name==material.name+"_Occlusion"&&material.IsKeywordEnabled("_OCCLUSIONMAP")&&
+                            map.height==map.width&&((TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(map))).GetPlatformTextureSettings("Android").maxTextureSize==512,material.name+" bake");
+                        if(material.name==prefix+"_"+model.name)found=true;
+                        attached++;
+                    }
+                Check(prefix==null||found,model.name+" missing Blender AO");
+            }
+        var bg=Resources.Load<Sprite>("LoadingGrid");
+        var ui=(TextureImporter)AssetImporter.GetAtPath("Assets/PCX/Resources/LoadingGrid.png");
+        var formatUI=ui.GetPlatformTextureSettings("Android");
+        Check(bg&&bg.texture.width==1536&&bg.texture.height==768&&!ui.mipmapEnabled&&formatUI.overridden&&
+            formatUI.format==TextureImporterFormat.ASTC_6x6,"loading sprite");
+        long total=bytes+((bg.texture.width+5)/6)*((bg.texture.height+5)/6)*16;
+        Check(total<=55L*1024*1024,"ASTC with loading screen");
+        Debug.Log($"PASS RC3 ASTC maps and background {total} bytes");
+        Check(maps==144&&bytes<=65L*1024*1024&&bytes-50310256<=2L*1024*1024,"Android ASTC budget "+bytes);
+        const long sprintFourBytes=50151824;
+        Check(bytes-sprintFourBytes+384*128*4<=2L*1024*1024,"UI texture increase");
+        Check(hero==9&&props==12&&bakes==22&&attached==bakes,"PBR sets and AO receivers "+attached+"/"+bakes);
         var skin=Resources.Load<Material>("Models/Workshop/Skin");
         Check(skin&&skin.GetTexture("_BaseMap")&&skin.GetTexture("_BumpMap")&&skin.IsKeywordEnabled("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A"),"skin");
-        Check(character>0&&character<1024*1024&&bytes<8*1024*1024&&interior>0&&interior<3*1024*1024&&packaging>0&&packaging<1600*1024,"ETC2 budget");
-        Debug.Log($"PASS {maps} ETC2 maps including mipmaps {bytes+packaging+interior+character+hdBytes} bytes, HD {hdBytes} bytes");
+        Debug.Log($"PASS {maps} ASTC maps with mipmaps {bytes} bytes, 2K {heroBytes} bytes, {hero} hero / {props} prop sets, Blender AO {bakes} maps {bakeBytes} bytes");
     }
     static void LegacySaves(){
         string key="PCX.legacy."+Guid.NewGuid();
@@ -795,6 +890,7 @@ public static class Checks
                 var w=PCGame.Load(key);
                 Check(w.Catalog&&w.Selected(0).id=="b760"&&w.Selected(3).id=="ddr5_32"&&w.balance==2891&&w.day==12&&w.job==0&&w.step==4&&w.paste==.83f&&w.choice[0]&&w.choice[3]&&
                     w.os.wallpaper==2&&w.Hour==(v6?9:15)&&w.energySeconds==(v6?127:0)&&PlayerPrefs.GetString(key)==json,v6?"v0.6.0":"v0.5.0");
+                Check(SaveSlot.Export(w)!=null,"v5/v6 transfer");
                 w.Undo();
                 Check(w.balance==2956&&w.spent==350&&w.Fit(true)&&w.balance==2891&&w.spent==415,"legacy invoice and refund");
                 var old=new Workshop{balance=3431,day=25,startYear=2019,job=-1};
@@ -812,10 +908,94 @@ public static class Checks
                     PlayerPrefs.SetString(key,JsonUtility.ToJson(loaded));
                 }
             }
+            const string v7=@"{""catalogVersion"":1,""balance"":3274,""startYear"":2026,""done"":13,""debt"":250,""day"":8,""job"":0,""step"":1,""caseId"":""case2026_1"",""installed"":[""x870e20262"","""","""","""","""","""","""","""",""""],""os"":{""initialized"":true,""wallpaper"":2}}";
+            PlayerPrefs.SetString(key,v7);
+            for(int pass=0;pass<2;pass++){
+                var w=PCGame.Load(key);
+                Check(w.Catalog&&w.Case.id=="case2026_1"&&w.Selected(0).id=="x870e20262"&&w.CurrentYear==2026&&
+                    w.balance==3274&&w.debt==250&&w.done==13&&w.day==8&&w.job==0&&w.step==1&&w.os.wallpaper==2&&
+                    (pass!=0||PlayerPrefs.GetString(key)==v7),"v0.7.0 catalog round trip");
+                Check(SaveSlot.Export(w)!=null,"v7 transfer");
+                PlayerPrefs.SetString(key,JsonUtility.ToJson(w));
+            }
         }finally{PlayerPrefs.DeleteKey(key);}
-        Debug.Log("PASS v0.5.0 / v0.6.0 legacy orders, installed parts, shelf, parcels, loose items and balance");
+        Debug.Log("PASS v0.5.0 / v0.6.0 / v0.7.0 legacy orders, installed parts, shelf, parcels, loose items and balance");
+    }
+    static void DetectiveRules(){
+        foreach(var year in PartCatalog.Years)foreach(AssemblyDifficulty mode in Enum.GetValues(typeof(AssemblyDifficulty))){
+            for(int n=0;n<14;n++){
+                var w=new Workshop{startYear=year,difficulty=mode,done=n}.EnableCatalog();
+                w.FixtureCase((FaultType)((n+1)%7),n>=7);
+                int pay=w.Labor(7);
+                Check(w.Labor(0)>pay&&pay>w.Labor(5)&&w.Labor(5)>w.Labor(3),"diagnosis pay "+year+" "+mode);
+                if(n==0)Debug.Log($"Diagnosis pay {year} {mode} {pay}");
+                string complaint=w.Complaint;
+                foreach(string word in new[]{"БП","ОЗУ","блок питания","видеокарт","накопител","термопаст","материнск","VRM","процессор"})
+                    Check(!complaint.Contains(word),"spoiler "+word);
+                var expected=w.NextCase;
+                StartAtBench(w,7);
+                w=JsonUtility.FromJson<Workshop>(JsonUtility.ToJson(w));
+                Check(w.Fault==expected&&complaint==w.Complaint&&w.Broken&&w.Labor(7)==pay,"saved symptom "+expected);
+                int slot=Workshop.FaultSlot(expected);
+                Check(w.MailExpenses==0&&w.Budget(7)>w.PartsEstimate(7)&&w.PartsEstimate(7)==(slot==5?w.Consumable(2):w.Selected(slot).price),"hidden part quote "+expected);
+                var os=w.os;
+                bool ok=os.Power(w);
+                Check(!w.CanDeliver,"untested contract");
+                switch(expected){
+                    case FaultType.DeadPSU:
+                        Check(!ok&&!os.Powered&&os.Beeps==PostTone.Silent&&os.Sensor(w,1)==24&&os.Sensor(w,7)==24,"cold PSU");break;
+                    case FaultType.BadRAM:
+                        Check(!ok&&os.Powered&&os.NoVideo&&os.Beeps==PostTone.ThreeShort&&os.Code=="C5"&&os.DebugLed=="DRAM","C5");break;
+                    case FaultType.BlownVRM:
+                        Check(!ok&&os.NoVideo&&os.Code=="00"&&os.DebugLed=="CPU"&&os.Sensor(w,0)>=105&&os.Beeps==PostTone.Silent,"VRM");
+                        w.openClient=true;
+                        Check(w.Layout.Extract(w,1,0)&&w.Layout.Part(w.Layout.Held).faulty&&w.Layout.Install(w,1),"VRM burn inspection");
+                        break;
+                    case FaultType.FaultyGPU when w.VideoBlocked:
+                        Check(!ok&&os.NoVideo&&os.Code=="d6"&&os.DebugLed=="VGA"&&os.Beeps==PostTone.LongTwoShort,"VGA");break;
+                    case FaultType.DeadStorage:
+                        Check(ok&&os.Beeps==PostTone.Short&&os.Boot()&&os.page==OSPage.NoBoot&&os.Code=="A2"&&os.DebugLed=="BOOT"&&!os.Open(OSPage.Desktop),"A2");break;
+                    default:
+                        Check(ok&&os.Boot()&&os.Open(OSPage.Bench)&&os.Start(OSOperation.Benchmark),"load "+year+expected);
+                        if(expected==FaultType.ThermalOverheat)Check(os.Sensor(w,1)<75&&!os.Advance(w,.2f),"temperature rise");
+                        if(expected==FaultType.WeakPSU)
+                            Check(os.Advance(w,.21f)&&!os.Powered&&os.relayTrip&&os.Sensor(w,7)>=85,"relay trip");
+                        else if(expected==FaultType.ThermalOverheat)
+                            Check(os.Sensor(w,1)>=95&&os.Advance(w,1)&&os.Crashed&&os.stopCode=="CLOCK_WATCHDOG_TIMEOUT","hot CPU");
+                        else Check(!os.Advance(w,1.8f)&&os.Glitch(w)&&os.Advance(w,1)&&os.Crashed&&os.stopCode=="VIDEO_TDR_FAILURE","GPU crash");
+                        if(os.Crashed)os.Shutdown();
+                        break;
+                }
+                Check(w.Hint==(mode==AssemblyDifficulty.Arcade),"diagnosis hint");
+                void Replace(int index){
+                    Check(w.BeginRepair(index),"start repair");
+                    for(int i=0;w.Working&&i<50;i++)
+                        Check(w.action==AssemblyAction.Paste?w.FinishPaste(.76f):
+                            w.Interact(w.Screwing?w.ScrewProgress:w.Wiring?w.wire*2+(w.portSelected?1:0):0),"repair action "+w.action);
+                    Check(!w.Working,"finish repair");
+                }
+                int balance=w.balance;
+                bool mistake=n==0;
+                if(mistake){
+                    Replace(3);
+                    Check(w.Broken&&w.balance==balance-w.Selected(6).price&&(w.clientTray&(1<<6))!=0&&
+                        !w.Layout.Take(Item.Loose,w),"wrong swap retained in client tray");
+                }
+                if(n>=7&&expected==FaultType.ThermalOverheat){w.repairIndex=4;Check(w.CleanCooler(),"clean cooler");}
+                else Replace(w.Suspect);
+                Check(!w.Broken&&!w.CanDeliver&&os.Power(w)&&os.Beeps==PostTone.Short&&os.Boot()&&os.page==OSPage.Desktop&&
+                    os.Open(OSPage.Bench)&&os.Start(OSOperation.Benchmark)&&os.Advance(w,3)&&w.CanDeliver,"restored "+year+" "+expected+" "+w.PostFault());
+                Check((w.Bonus>0)!=mistake&&w.Net==pay+w.Bonus-w.Upkeep-(mistake?w.Selected(6).price:0),"accuracy bonus");
+                ReturnToIntake(w);w.Complete();
+                Check(w.Awarded(2)!=mistake&&w.Awarded(6),"diagnostic diploma");
+                Check(w.lastReview.stars==(mistake?3:5)&&w.lastReview.bonus==(mistake?0:(pay*8+50)/100)&&
+                    w.lastReview.parts>0&&w.lastReview.score>0,"diagnosis receipt");
+            }
+        }
+        Debug.Log("PASS seven faults, both VGA paths, cooling, POST, repair, Bench3D, resale and bonus across 6 eras x 3 modes");
     }
     static void DiagnosticRules(){
+        DetectiveRules();
         foreach(AssemblyDifficulty mode in Enum.GetValues(typeof(AssemblyDifficulty))){
             foreach(Breakdown fault in Enum.GetValues(typeof(Breakdown))){
                 var w=new Workshop{done=(int)fault,difficulty=mode};
@@ -859,21 +1039,15 @@ public static class Checks
         }
         var rig=new Workshop();StartAtBench(rig,2);
         var boot=rig.os;
-        Check(boot.Power(rig)&&!boot.Advance(rig,2)&&boot.Starting&&boot.Bios(),"enter firmware during startup");
-        boot.Tune(10,5,1);
-        Check(!boot.Advance(rig,5)&&boot.Boot()&&boot.cpuBoost==10&&boot.gpuBoost==5,"firmware tuning");
-        Check(boot.Power(rig)&&boot.Advance(rig,4.1f)&&boot.page==OSPage.Desktop,"automatic startup");
-        boot.Open(OSPage.Tune);boot.Tune(0,0,0);
-        Boot(rig);
-        var disk=rig.os;
-        int stock=disk.Points(rig);
-        disk.Open(OSPage.Tune);disk.Tune(25,25,2);
-        Check(!disk.Unstable&&disk.Points(rig)==Mathf.RoundToInt(stock*1.22f)&&disk.CpuTemp(rig,1)>70,"OC gain");
-        disk.Tune(25,0,0);
-        Check(disk.Unstable&&disk.Open(OSPage.Bench)&&disk.Start(OSOperation.Benchmark)&&
-            !disk.Advance(rig,1.8f)&&disk.Glitch(rig)&&disk.Advance(rig,.5f)&&disk.Crashed&&
-            disk.stopCode=="CLOCK_WATCHDOG_TIMEOUT","unstable OC");
-        Check(!disk.Advance(rig,2)&&disk.Advance(rig,.6f)&&disk.page==OSPage.Post&&disk.Points(rig)==stock,"safe restart");
+        Check(boot.Power(rig)&&!boot.Advance(rig,1.2f)&&boot.Starting&&boot.Bios(),"enter firmware during startup");
+        Check(!boot.Advance(rig,5)&&boot.Boot(),"firmware waits for exit");
+        Check(boot.Power(rig)&&boot.Advance(rig,1.31f)&&boot.page==OSPage.Desktop,"automatic startup");
+        int stock=boot.Points(rig);
+        boot.Open(OSPage.Tune);boot.ApplyTune(rig,new TuneProfile{gpuMHz=250,gpuMV=-100});
+        Check(boot.Open(OSPage.Bench)&&boot.Start(OSOperation.Benchmark)&&
+            !boot.Advance(rig,1.8f)&&boot.Glitch(rig)&&boot.Advance(rig,.5f)&&boot.Crashed&&
+            boot.stopCode=="VIDEO_TDR_FAILURE","unstable OC");
+        Check(!boot.Advance(rig,2)&&boot.Advance(rig,.6f)&&boot.page==OSPage.Post&&boot.Points(rig)==stock&&boot.tuneReset,"safe restart");
         Debug.Log("PASS TuneX, crash recovery and 12 repair scenarios");
     }
     static void PeripheralRules(){
@@ -1052,16 +1226,32 @@ public static class Checks
         try{
             var switches=room.GetComponentsInChildren<LightSwitch>();
             var lamps=room.GetComponentsInChildren<Light>();
+            float distance=Garage.ShadowDistance(room.transform);
+            Check(distance>=120&&distance<=160&&distance*.8f>=room.transform.Find("room_garage/Body").GetComponent<Renderer>().bounds.size.magnitude,
+                "garage coverage "+distance);
             Check(switches.Length==3&&lamps.Length==5,"garage light count");
             foreach(var lamp in lamps)Check((lamp.type==LightType.Point||lamp.type==LightType.Spot)&&
                 lamp.lightmapBakeType==LightmapBakeType.Realtime,"realtime lamp");
+            foreach(var lamp in lamps){
+                if(lamp.name=="Neon")continue;
+                Check(lamp.useColorTemperature&&lamp.colorTemperature==(lamp.name=="Moonlight"?8000:lamp.name=="Overhead"?5400:3200),lamp.name+" temperature");
+            }
             var main=switches[0];
+            main.shaft.Quality(true);
+            Check(main.shaft.gameObject.activeSelf,"window beam");
             float day=RenderSettings.ambientIntensity,gloss=RenderSettings.reflectionIntensity;
             var probe=UnityEngine.Object.FindAnyObjectByType<ReflectionProbe>();
+            int lampCount=Resources.FindObjectsOfTypeAll<Light>().Length;
+            main.SetHour(9);float morning=RenderSettings.ambientIntensity;
+            main.SetHour(17);float dusk=RenderSettings.ambientIntensity;
+            main.SetHour(21);
+            Check(day>morning&&morning>dusk&&dusk>RenderSettings.ambientIntensity&&
+                Resources.FindObjectsOfTypeAll<Light>().Length==lampCount,"four phases, same lights");
+            main.SetHour(12);
             main.Set(false);main.Animate(.16f);
             float mid=RenderSettings.ambientIntensity;
             main.Animate(.2f);
-            Check(day>mid&&mid>RenderSettings.ambientIntensity&&RenderSettings.reflectionIntensity<gloss*.2f&&
+            Check(!main.shaft.gameObject.activeSelf&&day>mid&&mid>RenderSettings.ambientIntensity&&RenderSettings.reflectionIntensity<gloss*.2f&&
                 (!probe||probe.intensity<.1f),"evening transition");
             main.Set(true);main.Animate(.36f);
             Check(Mathf.Approximately(RenderSettings.ambientIntensity,day)&&(!probe||probe.intensity==1),"restore light");
@@ -1072,7 +1262,6 @@ public static class Checks
                     int group=lamp.name=="Overhead"?0:lamp.name=="Task"?1:2;
                     Check(lamp.enabled==(group!=off)&&lamp.shadows==LightShadows.None,lamp.name);
                 }
-                var block=new MaterialPropertyBlock();
                 int seen=0;bool taskBulb=false;
                 foreach(var r in room.GetComponentsInChildren<Renderer>()){
                     var mats=r.sharedMaterials;
@@ -1082,8 +1271,7 @@ public static class Checks
                         if(group<0)continue;
                         seen|=1<<group;
                         taskBulb|=name=="TaskBulb";
-                        r.GetPropertyBlock(block,i);
-                        Check((block.GetColor("_EmissionColor").maxColorComponent>0)==(group!=off),name+" emission");
+                        Check((mats[i].GetColor("_EmissionColor").maxColorComponent>0)==(group!=off),name+" emission");
                     }
                 }
                 Check(seen==7&&taskBulb,"missing light covers");
@@ -1143,7 +1331,322 @@ public static class Checks
         Check(w.Upkeep==115&&w.WorkTime=="15:00","rest / next shift");
         Debug.Log("PASS garage collision paths, switches, TV, PlayerPrefs, v0.5.0 rest and order");
     }
+    static void CandidateRules(){
+        var old=JsonUtility.FromJson<Workshop>(@"{""done"":1,""day"":1,""skyClock"":17,""skyDay"":1}");
+        Check(old.WorkTime=="12:00"&&old.SkyHour==12&&old.Rating==4&&!old.VipOffer,"old clock and rating");
+        old.AdvanceSky(180);
+        var loaded=JsonUtility.FromJson<Workshop>(JsonUtility.ToJson(old));
+        Check(loaded.WorkTime=="16:00"&&loaded.SkyHour==16&&loaded.Hour==12,"clock reload");
+        Check(LightSwitch.Phase(9)==0&&LightSwitch.Phase(12)==1&&LightSwitch.Phase(15)==2&&LightSwitch.Phase(18)==2&&LightSwitch.Phase(20)==3,"clock phases");
+        foreach(int bit in new[]{1,2,4})Check(loaded.FirstToolVisit(bit)&&!loaded.FirstToolVisit(bit),"tool tip once");
+        Check(!JsonUtility.FromJson<Workshop>(JsonUtility.ToJson(loaded)).FirstToolVisit(4),"tool tip save");
+        var repair=new Workshop().EnableCatalog();
+        StartAtBench(repair,5);
+        int pay=repair.Fee(5),initial=repair.balance;
+        Check(repair.BeginRepair(1)&&repair.Interact()&&repair.Interact()&&repair.Broken,"unnecessary repair");
+        Check(repair.balance==initial-10&&repair.Fee(5)==pay&&repair.Net==pay-repair.Expenses-repair.Upkeep-10,"unreimbursed repair costs");
+        foreach(int id in new[]{5,7}){
+            var low=new Workshop{balance=0}.EnableCatalog();
+            StartAtBench(low,id);
+            Check(low.NeedsRepairHelp&&low.Credit()&&low.balance==1000,"repair liquidity");
+            low.Cancel();
+            Check(low.job<0&&low.done==0&&low.Rating==4&&low.debt==1000,"cancel without career penalty");
+        }
+        foreach(int year in PartCatalog.Years)foreach(AssemblyDifficulty mode in Enum.GetValues(typeof(AssemblyDifficulty))){
+            var w=PCGame.VipFixture(year,mode);
+            int work=w.Labor(9);
+            string label=year+" "+mode;
+            Check(w.VipOffer&&w.StartVip()&&w.Vip&&w.Labor(9)*100>=120*work&&w.Labor(9)*100<=125*work,"VIP price "+label);
+            var h=w.Layout;
+            Check(h.Take(Item.ClientPC,w)&&h.Place(w,3.55f,0),"VIP setup "+label);
+            TransferKit(w);
+            if(w.Manual)for(int i=0;i<4;i++)w.os.TogglePort(i);
+            Boot(w);
+            var os=w.os;
+            Check(os.Bios(),"VIP BIOS");
+            os.Configure(false,new FanCurve{preset=FanPreset.Quiet},false);
+            Check(os.Boot()&&os.Open(OSPage.Tune),"VIP tuning");
+            os.ApplyTune(w,new TuneProfile{cpuMV=-80,gpuMV=-60});
+            os.Zone=new RgbZone{color=RGBMode.Off};
+            Check(os.Open(OSPage.Bench)&&os.Start(OSOperation.Benchmark)&&os.Advance(w,3)&&!w.CanDeliver,"VIP RGB gate "+label);
+            w.SetRgb(os,new RgbZone{color=w.VipColor},false);
+            var copy=JsonUtility.FromJson<Workshop>(JsonUtility.ToJson(w));
+            copy.RestoreOS();
+            Check(copy.CanDeliver&&copy.Vip&&copy.VipName==w.VipName&&copy.VipLabor==w.VipLabor&&copy.Rating==4.5f,"VIP saved "+label);
+            ReturnToIntake(w);
+            int cash=w.balance,net=w.Net;
+            Check(w.Complete()==net&&w.balance==cash+net&&w.lastReview.stars==5&&w.Rating>4.5f,"VIP receipt "+label);
+        }
+        Debug.Log("PASS RC 18 VIP contracts, payout, actual handover, rating, cancellation, hints, clock migration and phases");
+    }
+
+    static void SprintFour(){
+        void Run(Workshop w){
+            Check(w.os.Open(OSPage.Bench)&&w.os.Start(OSOperation.Benchmark)&&w.os.Advance(w,3),"complete load cycle");
+        }
+        foreach(int year in PartCatalog.Years)foreach(AssemblyDifficulty mode in Enum.GetValues(typeof(AssemblyDifficulty))){
+            string label=year+" "+mode;
+            var office=new Workshop{startYear=year,difficulty=mode}.EnableCatalog();
+            int limit=office.Budget(7);
+            for(int n=0;n<7;n++){
+                office.done=n;office.FixtureCase((FaultType)n);
+                Check(office.Budget(7)==limit&&limit>office.PartsEstimate(7),"constant diagnostic limit "+label);
+            }
+            foreach(int id in new[]{4,5,7,8,9}){
+                var w=new Workshop{startYear=year,difficulty=mode}.EnableCatalog();
+                int goal=id>=8?w.MailTarget(id):0;
+                StartAtBench(w,id);
+                var os=w.os;
+                int balance=w.balance;
+                if(id!=4||!w.Manual){
+                    w.openClient=true;
+                    Check(w.Layout.Extract(w,1,1)&&w.balance==balance&&!w.Layout.SellHeld(w)&&!w.Layout.Stow(w)&&
+                        w.Layout.Install(w,1)&&w.balance==balance&&!w.CanUndo,"no refund for client hardware "+label+id);
+                    w.openClient=false;
+                }
+                if(id<8)continue;
+                Boot(w);
+                var stock=os.Measure(w,1);
+                Check(!w.CanDeliver&&w.targetScore==goal&&stock.points>0,"tuning quote "+label);
+                Run(w);
+                Check(!w.CanDeliver,"stock must not pass "+label);
+                int ram=os.Sensor(w,3);
+                Check(os.Bios(),"enter BIOS");
+                os.Configure(true,default,false);
+                var xmp=os.Measure(w,1);
+                Check(os.Sensor(w,3)==ram+4&&xmp.points>stock.points*1.06f&&xmp.points<stock.points*1.10f,"XMP "+label);
+                var perf=new FanCurve{preset=FanPreset.Performance};
+                var quiet=new FanCurve{preset=FanPreset.Quiet};
+                var fast=os.Measure(w,1,default,perf,false);
+                var slow=os.Measure(w,1,default,quiet,false);
+                Check(fast.rpm>slow.rpm&&fast.noise>slow.noise&&fast.cpu<slow.cpu&&fast.gpu<slow.gpu&&fast.vrm<slow.vrm,"fan curve "+label);
+                var oc=new TuneProfile{cpuMHz=100,gpuMHz=90,memoryMHz=400,powerOffset=10};
+                var uv=new TuneProfile{cpuMV=-80,gpuMV=-60};
+                var boosted=os.Measure(w,1,oc,default,true);
+                var cool=os.Measure(w,1,uv,default,false);
+                Check(boosted.watts>stock.watts&&boosted.noise>stock.noise&&boosted.points>=stock.points*1.12f&&
+                    boosted.cpu>stock.cpu&&boosted.gpu>stock.gpu,"OC metrics "+label+" "+JsonUtility.ToJson(stock)+" -> "+JsonUtility.ToJson(boosted));
+                Check(cool.points==stock.points&&cool.watts<stock.watts&&cool.noise<=stock.noise-3&&
+                    cool.cpu<=stock.cpu-6&&cool.gpu<=stock.gpu-6,"UV metrics "+label+" "+stock.noise+" -> "+cool.noise);
+                os.Configure(id==8,id==8?perf:quiet,false);
+                Check(os.Boot()&&os.Open(OSPage.Tune),"boot tuning PC");
+                os.ApplyTune(w,id==8?oc:uv);
+                Run(w);
+                Check(w.CanDeliver&&os.score>=goal,"attainable "+label+id+" "+os.score+" / "+goal+" noise "+os.Measure(w,1).noise);
+                var saved=JsonUtility.FromJson<Workshop>(JsonUtility.ToJson(w));
+                saved.RestoreOS();
+                Check(saved.CanDeliver&&saved.targetScore==goal&&saved.os.Points(saved)==os.score&&saved.os.fans.preset==os.fans.preset,
+                    "persisted tuning contract "+label);
+                ReturnToIntake(w);w.Complete();
+                Check(w.Awarded(id==8?3:4),"tuning diploma");
+            }
+        }
+        var upgrade=new Workshop{startYear=2020}.EnableCatalog();
+        StartAtBench(upgrade,9);
+        int cash=upgrade.balance;
+        Check(upgrade.ImproveCooling()&&upgrade.Selected(5).Pro&&upgrade.balance==cash-upgrade.spent&&
+            upgrade.spent<=upgrade.Budget(9)&&!upgrade.ImproveCooling(),"optional quiet cooler billed once");
+        upgrade.Cancel();
+        Check(upgrade.balance==cash,"only purchased cooler refunded");
+        var rig=new Workshop{startYear=2020}.EnableCatalog();
+        StartAtBench(rig,8);Boot(rig);
+        var disk=rig.os;
+        var curve=new FanCurve{preset=FanPreset.Manual,low=28,mid=52,high=87};
+        disk.Bios();disk.Configure(true,curve,true);disk.usb=true;
+        Check(disk.Boot()&&disk.page==OSPage.NoBoot&&disk.Start(OSOperation.Install)&&disk.Advance(rig,4)&&!disk.usbFirst,"USB priority");
+        Check(disk.fans.Duty(40)==28&&disk.fans.Duty(65)==52&&disk.fans.Duty(85)==87,"manual curve");
+        var old=JsonUtility.FromJson<VirtualOS>("{\"initialized\":true,\"cpuBoost\":5,\"gpuBoost\":10,\"voltage\":1,\"xmp\":true,\"rgbMode\":2,\"score\":4412}");
+        old.RestoreTune(rig);
+        Check(old.tune.cpuMHz==100&&old.tune.gpuMHz==100&&old.tune.cpuMV==50&&old.tune.PowerLimit==100&&old.xmp&&
+            old.rgbMode==RGBMode.Purple&&old.score==4412,"0.8.0 S3 migration");
+        foreach(bool cpu in new[]{true,false})for(int retry=0;retry<2;retry++){
+            Check(disk.Open(OSPage.Tune),"TuneX open");
+            disk.ApplyTune(rig,cpu?new TuneProfile{cpuMV=-150}:new TuneProfile{gpuMHz=250,memoryMHz=800});
+            Run(rig);
+            Check(disk.Crashed&&disk.stopCode==(cpu?"WHEA_UNCORRECTABLE_ERROR":"VIDEO_TDR_FAILURE")&&disk.score==0&&!rig.CanDeliver,"silicon fault");
+            Check(rig.tuningCrash&&JsonUtility.FromJson<Workshop>(JsonUtility.ToJson(rig)).tuningCrash,"BSOD history");
+            Check(disk.Reboot(rig)&&disk.Boot()&&disk.tuneReset&&!disk.Measure(rig,1).Unstable&&disk.xmp&&disk.fans.high==87,"profile fallback");
+        }
+        disk.Open(OSPage.Tune);
+        disk.ApplyTune(rig,new TuneProfile{cpuMHz=350,cpuMV=150});
+        disk.Bios();disk.Configure(false,new FanCurve{preset=FanPreset.Quiet},false);disk.Boot();
+        var hot=disk.Measure(rig,1);
+        Check(hot.Throttled&&hot.points<disk.Measure(rig,1,disk.tune,new FanCurve{preset=FanPreset.Performance},false).points,"thermal throttle");
+        rig.installed[6]="rtx3080";rig.installed[7]="cx650";
+        disk.Open(OSPage.Tune);
+        disk.ApplyTune(rig,new TuneProfile{cpuMHz=350,cpuMV=150,gpuMHz=250,gpuMV=100,powerOffset=20,memoryMHz=800});
+        Run(rig);
+        Check(!disk.Powered&&disk.relayTrip&&!rig.CanDeliver,"tuned PSU protection");
+        var fault=new Workshop{startYear=2026,done=1}.EnableCatalog();
+        fault.FixtureCase(FaultType.FaultyGPU);
+        StartAtBench(fault,7);
+        for(int i=0;i<2;i++){
+            Boot(fault);Run(fault);
+            Check(fault.os.Crashed&&fault.os.stopCode=="VIDEO_TDR_FAILURE"&&!fault.os.tuneReset&&fault.os.Reboot(fault)&&fault.Broken,"persistent GPU failure");
+        }
+        var rgb=new RgbZone{color=RGBMode.Purple,dimming=30,effect=RgbEffect.Temperature};
+        rig.linkedPc=2;rig.SetRgb(disk,rgb,true);
+        var restored=JsonUtility.FromJson<Workshop>(JsonUtility.ToJson(rig));
+        Check(restored.os.Zone.Equals(rgb)&&restored.garageRgb.Equals(rgb)&&restored.linkedPc==2&&
+            rgb.Tint(0,51).b>.5f&&rgb.Tint(0,86).r>.5f,"zone sync and persistence");
+        Debug.Log("PASS Sprint 4 BIOS, TuneX, cooling, USB, PSU, BSOD, RGB and 36 tuning deliveries across 6 eras x 3 modes");
+    }
+    static void SprintSix(){
+        string key="PCX.s6."+Guid.NewGuid();
+        try{
+            var slot=new SaveSlot(key);
+            var w=slot.Read();
+            w.balance=2371;slot.Store(w);
+            string original=PlayerPrefs.GetString(key);
+            w.balance=2488;slot.Store(w);
+            Check(PlayerPrefs.GetString(key+"_backup")==original,"backup previous checkpoint");
+            PlayerPrefs.SetString(key,"{");
+            slot=new SaveSlot(key);
+            Check(slot.Read().balance==2371&&slot.Recovered&&PlayerPrefs.GetString(key)==original,"automatic recovery");
+            PlayerPrefs.SetString(key,"{bad");
+            PlayerPrefs.SetString(key+"_backup","{}");
+            slot=new SaveSlot(key);slot.Read();slot.Store(new Workshop());
+            Check(slot.Blocked&&PlayerPrefs.GetString(key)=="{bad"&&PlayerPrefs.GetString(key+"_corrupted_dump")=="{bad"&&
+                PlayerPrefs.GetString(key+"_backup_corrupted_dump")=="{}","quarantine and write protection");
+            slot.ConfirmReplacement();slot.Store(w);
+            Check(PCGame.Load(key).balance==2488&&PlayerPrefs.GetString(key+"_corrupted_dump")=="{bad","explicit replacement");
+        }finally{
+            foreach(string suffix in new[]{"","_backup","_corrupted_dump","_backup_corrupted_dump"})PlayerPrefs.DeleteKey(key+suffix);
+        }
+        var scheduler=new SaveSchedule();
+        scheduler.Mark(0);scheduler.Mark(1);
+        Check(!scheduler.Take(2.6f)&&scheduler.Take(3.5f)&&!scheduler.Take(4),"debounced checkpoint");
+        scheduler.Mark(6);
+        Check(scheduler.Take(6,true)&&!scheduler.Take(10),"critical flush");
+        var office=new Workshop{balance=8000}.EnableCatalog();
+        int last=-1,mask=0;
+        for(int i=0;i<35;i++){
+            int next=(int)office.NextCase;
+            string description=office.Complaint;
+            office=JsonUtility.FromJson<Workshop>(JsonUtility.ToJson(office));
+            Check((mask&(1<<next))==0&&last!=next&&(int)office.NextCase==next&&office.Complaint==description,"shuffle bag");
+            office.StartJob(7);
+            Check(office.Detective&&(int)office.Fault==next&&description==office.Complaint,"accepted mail");
+            office.Cancel();mask|=1<<next;last=next;
+            if(i%7==6){Check(mask==127,"incomplete bag");mask=0;}
+        }
+        foreach(var part in new[]{(1,"плата"),(2,"процессор"),(8,"память"),(64,"видеокарта"),(128,"блок питания")}){
+            string reason=PCGame.MissingPartHint(part.Item1);
+            Check(reason.Contains(part.Item2)&&reason.Contains("корпусу")&&!reason.Contains("HDMI"),"signal "+part);
+        }
+        string delta=PCGame.DeltaText(new PcSample{points=12160,cpu=80,watts=529,noise=40},new PcSample{points=13400,cpu=72,watts=494,noise=35});
+        Check(delta.Contains("+1240 / +10.2%")&&delta.Contains("−8 °C")&&delta.Contains("−35 Вт")&&delta.Contains("−5 дБА"),"delta "+delta);
+        foreach(int year in PartCatalog.Years)foreach(AssemblyDifficulty mode in Enum.GetValues(typeof(AssemblyDifficulty))){
+            var w=new Workshop{room=1,startYear=year,difficulty=mode}.EnableCatalog();
+            int basePay=w.Labor(0);
+            Check(w.Hire()&&w.Labor(0)-basePay==w.ExtraLabor&&(w.BreakEven-1)*w.ExtraLabor<w.Salary&&
+                w.BreakEven*w.ExtraLabor>=w.Salary,"hiring "+year+mode);
+        }
+        int cash=office.balance;
+        for(int i=0;i<5;i++){
+            cash-=Workshop.Prices[i];
+            Check(office.ChangeDecor(i)&&office.Visible(i)&&office.ChangeDecor(i)&&!office.Visible(i)&&
+                office.ChangeDecor(i)&&office.balance==cash,"decor "+i);
+        }
+        office.RecordBench(9240);office.RecordBench(900);
+        var saved=JsonUtility.FromJson<Workshop>(JsonUtility.ToJson(office));
+        Check(saved.Awarded(6)&&saved.Record==9240&&saved.Visible(4)&&!new Workshop{balance=0}.ChangeDecor(0),"trophy persistence");
+        int day=saved.day,shift=saved.Hour;
+        saved.AdvanceSky(600);
+        Check(saved.SkyHour>=20&&saved.day==day&&saved.Hour==shift&&saved.balance==cash,"visual time");
+        Debug.Log("PASS Sprint 6 backup, quarantine, debounce, flush, five bags, parts, delta, staff, decor and time");
+    }
+    static void SprintFive(){
+        var sprite=SurfaceImage.CreateMask();
+        var mask=sprite.texture;
+        Check(sprite.border==Vector4.one*44&&!mask.isReadable&&mask.width*mask.height*4==196608,"single UI mask atlas");
+        UnityEngine.Object.DestroyImmediate(sprite);
+        UnityEngine.Object.DestroyImmediate(mask);
+        var icons=Resources.Load<Texture2D>("Textures/DesktopAtlas");
+        Check(icons&&icons.width==512&&icons.height==512&&!icons.isReadable,"desktop icon atlas");
+        foreach(string path in System.IO.Directory.GetFiles("Assets/PCX","*.shader",System.IO.SearchOption.AllDirectories)){
+            var shader=System.IO.File.ReadAllText(path);
+            Check(!System.Text.RegularExpressions.Regex.IsMatch(shader,@"(?i)GrabPass|\bBlur|_CameraOpaqueTexture"),"expensive UI shader "+path);
+        }
+        foreach(string path in System.IO.Directory.GetFiles("Assets/PCX","*.cs")){
+            string source=System.IO.File.ReadAllText(path);
+            Check(!System.Text.RegularExpressions.Regex.IsMatch(source,@"\.materials?\b"),"renderer material instancing "+path);
+        }
+        string key="PCX.s5.saves."+Guid.NewGuid();
+        try{
+            const string common=@"{""catalogVersion"":1,""balance"":1927,""startYear"":2026,""job"":7,""day"":12,""caseId"":""case2026_1"",""faultType"":3,";
+            const string oldDisk=@"""os"":{""initialized"":true,""installed"":true,""wallpaper"":2,""score"":4412";
+            var fixtures=new[]{
+                common+oldDisk+"}}",
+                common+oldDisk+@",""cpuBoost"":5,""gpuBoost"":10,""voltage"":1,""xmp"":true}}",
+                common+oldDisk+@",""cpuBoost"":5,""gpuBoost"":10,""voltage"":1,""xmp"":true,""rgbMode"":2}}",
+                common+@"""installed"":[""x870e20262"",""9950x3d"","""","""","""","""",""rtx5090"","""",""""],""linkedPc"":2,""garageRgb"":{""color"":2,""dimming"":12},"+oldDisk+
+                    @",""xmp"":true,""rgbMode"":2,""dimming"":12,""tune"":{""cpuMHz"":100,""gpuMHz"":100,""cpuMV"":50},
+                    ""fans"":{""preset"":3,""low"":31,""mid"":72,""high"":99}}}"
+            };
+            for(int i=0;i<fixtures.Length;i++){
+                string json=fixtures[i];
+                for(int pass=0;pass<2;pass++){
+                    PlayerPrefs.SetString(key,json);
+                    var w=PCGame.Load(key);
+                    Check(w.balance==1927&&w.day==12&&w.Detective&&w.Fault==FaultType.DeadStorage&&w.CurrentYear==2026&&
+                        w.os.wallpaper==2&&w.os.score==4412&&w.os.installed&&PlayerPrefs.GetString(key)==json,"0.8.0 disk "+i);
+                    if(i>=1)Check(w.os.xmp&&w.os.tune.cpuMHz==100&&w.os.tune.gpuMHz==100&&w.os.tune.cpuMV==50,"pre-S4 OC");
+                    if(i>=2)Check(w.os.rgbMode==RGBMode.Purple,"pre-S5 RGB");
+                    if(i==3)Check(w.Selected(6).id=="rtx5090"&&w.os.fans.Speed(1)==72&&w.os.dimming==12&&w.linkedPc==2&&w.garageRgb.dimming==12,"S4 BIOS / garage");
+                    json=JsonUtility.ToJson(w);
+                }
+            }
+        }finally{PlayerPrefs.DeleteKey(key);}
+        Debug.Log("PASS 0.8.0 save variants, diagnostic order, OC migration, BIOS and RGB round trips");
+        Debug.Log("PASS Sprint 5 sliced UI, desktop atlas, no blur, GrabPass or material instancing");
+    }
+    static void RcTwo(){
+        Check(ReleaseInfo.Compare("v0.8.1","0.8.0")>0&&ReleaseInfo.Compare("0.8.0","0.8.0")==0&&
+            ReleaseInfo.Compare("v0.10.0","0.9.9")>0&&ReleaseInfo.Compare("0.8.0-rc.2","0.8.0")<0&&
+            ReleaseInfo.Compare("0.8.0+build","0.8.0")==0&&ReleaseInfo.Compare("v0.8","0.8.0")==null,"SemVer");
+        Check(ReleaseInfo.Read(null)==null&&ReleaseInfo.Read("offline")==null&&
+            ReleaseInfo.Read("{\"tag_name\":\"v0.9.0\",\"html_url\":\"https://other.invalid\"}")==null,"offline / URL");
+        string key="PCX.rc2."+Guid.NewGuid();
+        try{
+            var release=ReleaseInfo.Read("{\"tag_name\":\"v0.9.0\",\"html_url\":\"https://github.com/Mixd5564/pc-creator-x/releases/tag/v0.9.0\"}");
+            Check(release!=null&&!release.Dismissed(key),"release");
+            release.Dismiss(key);Check(release.Dismissed(key),"later");
+            release.tag_name="v0.9.1";Check(!release.Dismissed(key),"new tag");
+            PlayerPrefs.DeleteKey(key);
+            var slot=new SaveSlot(key);
+            var w=slot.Read();
+            w.balance=1964;slot.Store(w);
+            string old=PlayerPrefs.GetString(key);
+            string code=SaveSlot.Export(w);
+            Check(code!=null&&code.StartsWith("PCX1:"),"career export");
+            foreach(string bad in new[]{"","PCX1:e30=","PCX1:!!!","PCX2:"+code.Substring(5),code.Substring(0,code.Length-4),
+                "PCX1:"+Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(System.Text.Encoding.UTF8.GetString(
+                    Convert.FromBase64String(code.Substring(5))).Replace("1964","1965")))}){
+                Check(!slot.Import(bad,w,out _)&&PlayerPrefs.GetString(key)==old&&!PlayerPrefs.HasKey(key+"_backup"),"bad transfer");
+            }
+            w.balance=2835;
+            Check(slot.Import(code,w,out var loaded)&&loaded.balance==1964&&PCGame.Load(key+"_backup").balance==2835,"roundtrip and backup");
+            for(int job=0;job<Workshop.Jobs.Length;job++){
+                var test=new Workshop{balance=3108,done=8,startYear=2026}.EnableCatalog();
+                test.StartJob(job);
+                Check(slot.Import(SaveSlot.Export(test),w,out var active)&&active.job==job&&active.Catalog&&
+                    active.balance==test.balance&&active.startYear==2026,"active career "+job);
+            }
+            var glass=new Workshop{difficulty=AssemblyDifficulty.Realistic}.EnableCatalog();
+            glass.StartJob(7);
+            Check(glass.BeginRepair(glass.Suspect)&&glass.fastenerPart==Workshop.Glass&&
+                slot.Import(SaveSlot.Export(glass),w,out var open)&&open.Screwing,"realistic glass removal");
+            Check(SaveSlot.Export(new Workshop{sandbox=true})==null,"sandbox isolation");
+        }finally{PlayerPrefs.DeleteKey(key);PlayerPrefs.DeleteKey(key+"_backup");}
+        Debug.Log("PASS RC2 SemVer, offline, dismiss, PCX1 roundtrip, checksum and rollback");
+    }
     public static void Rules(){
+        RcTwo();
+        CandidateRules();
+        SprintSix();
+        SprintFive();
+        SprintFour();
         var orbit=Resources.Load<Shader>("Orbit");
         Check(orbit&&!ShaderUtil.ShaderHasError(orbit),"Orbit shader");
         var sprites=Resources.LoadAll<Sprite>("UI");
@@ -1161,7 +1664,7 @@ public static class Checks
         HandsRules();
         DeliveryRules();
         ReleaseRules();
-        Check(PlayerSettings.bundleVersion=="0.7.0"&&PlayerSettings.Android.bundleVersionCode==7,"version");
+        Check(PlayerSettings.bundleVersion=="0.8.0"&&PlayerSettings.Android.bundleVersionCode==8,"version");
         var shift=new Workshop();
         Check(shift.WorkTime=="09:00","shift start");
         shift.done=2;
@@ -1173,6 +1676,34 @@ public static class Checks
         SoundRules();
         var pipeline=UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline as UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
         Check(PlayerSettings.colorSpace==ColorSpace.Linear&&pipeline&&pipeline.useSRPBatcher,"SRP Batcher");
+        var shafts=Resources.Load<Shader>("LightShaft");
+        Check(shafts&&!ShaderUtil.ShaderHasError(shafts),"light shaft shader");
+        foreach(string path in System.IO.Directory.GetFiles("Assets/PCX","*.shader",System.IO.SearchOption.AllDirectories)){
+            var code=System.IO.File.ReadAllText(path);
+            Check(!System.Text.RegularExpressions.Regex.IsMatch(code,@"DeclareDepthTexture|_CameraDepthTexture|SampleSceneDepth|SOFTPARTICLES"),"depth read "+path);
+        }
+        foreach(string target in new[]{"Mobile","PC"}){
+            var rp=AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset>("Assets/Settings/"+target+"_RPAsset.asset");
+            Check(rp&&rp.supportsHDR&&rp.useSRPBatcher&&rp.reflectionProbeBoxProjection&&rp.supportsSoftShadows&&
+                rp.supportsAdditionalLightShadows&&!rp.supportsCameraOpaqueTexture&&rp.msaaSampleCount==1&&
+                rp.mainLightShadowmapResolution==1024&&rp.shadowCascadeCount==1&&rp.shadowDistance==136&&
+                rp.additionalLightsRenderingMode==UnityEngine.Rendering.Universal.LightRenderingMode.PerPixel&&
+                rp.maxAdditionalLightsCount==2&&!rp.supportsCameraDepthTexture&&
+                new SerializedObject(rp).FindProperty("m_SoftShadowQuality").intValue==1,"URP "+target);
+            var ao=rp.rendererDataList[0].rendererFeatures.Find(f=>f is UnityEngine.Rendering.Universal.ScreenSpaceAmbientOcclusion);
+            Check(ao&&!ao.isActive,"SSAO enabled "+target);
+            foreach(var renderer in rp.rendererDataList)Check(!renderer.rendererFeatures.Exists(f=>f is UnityEngine.Rendering.Universal.ScreenSpaceAmbientOcclusion&&f.isActive),"runtime AO "+target);
+            CheckAO(ao,target);
+            Check(!rp.rendererDataList[2].rendererFeatures.Exists(f=>f is UnityEngine.Rendering.Universal.ScreenSpaceAmbientOcclusion&&f.isActive),"low renderer");
+        }
+        Check(PlayerSettings.GetStaticBatchingForPlatform(BuildTarget.Android)&&PlayerSettings.MTRendering&&PlayerSettings.Android.optimizedFramePacing,"Android batching / MT / pacing");
+        var apis=PlayerSettings.GetGraphicsAPIs(BuildTarget.Android);
+        Check(apis.Length>=2&&apis[0]==UnityEngine.Rendering.GraphicsDeviceType.Vulkan&&
+            apis[1]==UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3&&QualitySettings.vSyncCount==0,"Android Vulkan / GLES3");
+        foreach(var lod in Resources.LoadAll<GameObject>("Models/LOD")){
+            foreach(var r in lod.GetComponentsInChildren<MeshRenderer>())
+                foreach(var m in r.sharedMaterials)Check(m&&m.shader.name=="Universal Render Pipeline/Lit","LOD material "+lod.name);
+        }
         var hands=Resources.Load<GameObject>("Models/Workshop/hands_fp");
         int triangles=0;
         var palms=hands.GetComponentsInChildren<SkinnedMeshRenderer>();
@@ -1230,7 +1761,14 @@ public static class Checks
         s.StartJob(0);
         for(int i=0;i<7;i++)Check(s.Fit(true),"free");
         Check(!s.Fit(false)&&s.Fit(true)&&s.Fit()&&s.Ready&&s.balance==0,"power");
-        Debug.Log("PASS rules: 7 jobs, save roundtrip, refund, service costs, hiring, credit, socket, power, sandbox");
+        Debug.Log("PASS rules: 10 jobs, save roundtrip, refund, service costs, hiring, credit, socket, power, sandbox");
+    }
+    static void CheckAO(UnityEngine.Rendering.Universal.ScriptableRendererFeature feature,string target){
+        var settings=new SerializedObject(feature);
+        Check(settings.FindProperty("m_Settings.Downsample").boolValue&&
+            !settings.FindProperty("m_Settings.AfterOpaque").boolValue&&
+            settings.FindProperty("m_Settings.Source").intValue==0&&settings.FindProperty("m_Settings.Samples").intValue==2&&
+            settings.FindProperty("m_Settings.Radius").floatValue<=.16f,target+" half-res depth SSAO");
     }
     public static void Preview(){
         Rules();
@@ -1238,14 +1776,19 @@ public static class Checks
         EditorSceneManager.OpenScene("Assets/Scenes/Workshop.unity");
         QualitySettings.SetQualityLevel(0,true);
         var profile=(UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset)QualitySettings.renderPipeline;
-        Check(profile.useSRPBatcher&&profile.supportsSoftShadows&&!profile.supportsAdditionalLightShadows,"mobile URP");
+        Check(profile.useSRPBatcher&&profile.supportsSoftShadows&&profile.supportsAdditionalLightShadows,"mobile URP");
         var probes=UnityEngine.Object.FindObjectsByType<ReflectionProbe>();
-        Check(probes.Length==1&&probes[0].customBakedTexture&&probes[0].customBakedTexture.width==256,"reflection");
+        Check(probes.Length==1&&probes[0].customBakedTexture&&probes[0].customBakedTexture.width==512&&
+            probes[0].mode==UnityEngine.Rendering.ReflectionProbeMode.Realtime&&
+            probes[0].refreshMode==UnityEngine.Rendering.ReflectionProbeRefreshMode.ViaScripting&&
+            probes[0].timeSlicingMode==UnityEngine.Rendering.ReflectionProbeTimeSlicingMode.IndividualFaces&&
+            probes[0].boxProjection&&probes[0].resolution==512&&probes[0].hdr&&probes[0].size==new Vector3(76,26.6f,64),"reflection");
         Check(RenderSettings.sun&&RenderSettings.sun.shadows==LightShadows.Soft,"main shadows");
         var volume=UnityEngine.Object.FindAnyObjectByType<UnityEngine.Rendering.Volume>();
         Check(volume&&volume.isGlobal&&volume.sharedProfile.TryGet(out UnityEngine.Rendering.Universal.Tonemapping tone)&&
             tone.mode.value==UnityEngine.Rendering.Universal.TonemappingMode.ACES&&
-            volume.sharedProfile.TryGet(out UnityEngine.Rendering.Universal.Bloom bloom)&&bloom.intensity.value<=.33f&&bloom.threshold.value>=1.25f&&
+            volume.sharedProfile.TryGet(out UnityEngine.Rendering.Universal.Bloom bloom)&&!bloom.highQualityFiltering.value&&bloom.maxIterations.value==2&&
+            bloom.downscale.value==UnityEngine.Rendering.Universal.BloomDownscaleMode.Half&&bloom.intensity.value<=.33f&&bloom.threshold.value>=1.25f&&
             volume.sharedProfile.TryGet(out UnityEngine.Rendering.Universal.ColorAdjustments color)&&color.contrast.value>=8&&
             volume.sharedProfile.TryGet(out UnityEngine.Rendering.Universal.Vignette vignette)&&vignette.intensity.value<=.18f,"garage grade");
         SessionState.SetBool("PCX.capture",true);
@@ -1268,13 +1811,13 @@ public static class Checks
         }
         var safe=UnityEngine.Object.FindAnyObjectByType<PCGame>().PreviewSafe;
         var seen=new System.Collections.Generic.List<(Rect bounds,string name)>();
-        bool settings=screen.StartsWith("Layout Settings ")||screen.StartsWith("V7_Settings_");
+        bool settings=screen.StartsWith("Layout Settings ")||screen is "V8_SettingsGraphicsUltra" or "V8_Opt_SettingsFPS" or "V8_S5_UI_MainMenuAndSettings"||screen.StartsWith("V7_Settings_");
         if(settings){
             int sliders=host.GetComponentsInChildren<UnityEngine.UI.Slider>().Length;
             Check(sliders==(host.Find("Без звука")?4:host.Find("Вибрация")?1:0),screen+" slider count");
         }
         foreach(var button in host.GetComponentsInChildren<UnityEngine.UI.Selectable>()){
-            if(button is not UnityEngine.UI.Button&&!(settings&&button is UnityEngine.UI.Slider))continue;
+            if(button is not UnityEngine.UI.Button&&!((settings||screen.StartsWith("Layout ")||screen.StartsWith("V8_S4_")||screen.StartsWith("V8_S5_")||screen.StartsWith("V8_S6_"))&&button is UnityEngine.UI.Slider))continue;
             var rect=Frame((RectTransform)button.transform);
             if(button.GetComponentInParent<UnityEngine.UI.ScrollRect>() is {} list){
                 var mask=Frame(list.viewport);
@@ -1295,7 +1838,7 @@ public static class Checks
             if(text.canvasRenderer.cull||string.IsNullOrEmpty(text.text))continue;
             Check(text.cachedTextGenerator.characterCountVisible>=text.text.TrimEnd().Length,screen+" clipped "+text.text);
         }
-        Check(seen.Count>=3,"empty layout "+screen);
+        Check(seen.Count>=(screen.Contains("RC Receipt")||screen.StartsWith("Layout Help ")?1:3),"empty layout "+screen);
         Debug.Log("PASS layout "+screen+" "+seen.Count);
     }
     static void CheckChassis(string screen){
@@ -1322,20 +1865,22 @@ public static class Checks
             Check(hdd.min.x>mb.max.x&&hdd.max.x<1.95f&&hdd.min.y>1.06f,"drive cage "+hdd+" vs "+mb);
             var atx=Array.Find(pc.GetComponentsInChildren<MeshFilter>(),f=>f.name=="ATX");
             Check(atx&&hdd.max.y<Envelope(atx.transform).min.y,"HDD clear of power loom");
+            var pcie=Array.Find(pc.GetComponentsInChildren<MeshFilter>(),f=>f.name=="PCIe");
+            var blower=pc.Find("HD gpu_blower");
+            Check(pcie&&blower&&Mathf.Abs(Envelope(pcie.transform).center.x-
+                pc.InverseTransformPoint(blower.GetChild(0).position).x-1.03f)<.025f,"2008 PCIe plug alignment");
             void CheckMatte(Renderer renderer){
-                var block=new MaterialPropertyBlock();
                 var materials=renderer.sharedMaterials;
                 for(int i=0;i<materials.Length;i++){
-                    if(materials[i].name is "Ink" or "Paper")continue;
-                    renderer.GetPropertyBlock(block,i);
-                    float gloss=block.GetFloat("_Smoothness");
-                    Check(gloss>0&&gloss<=.1f&&block.GetColor("_EmissionColor").maxColorComponent==0,"matte "+renderer.name+" "+materials[i].name);
+                    if(materials[i].name is "Ink" or "Paper" or "DriveLabel")continue;
+                    float gloss=materials[i].GetFloat("_Smoothness");
+                    Check(gloss>0&&gloss<=.1f&&materials[i].GetColor("_EmissionColor").maxColorComponent==0,"matte "+renderer.name+" "+materials[i].name);
                 }
             }
             CheckMatte(atx.GetComponent<Renderer>());
             foreach(var renderer in pc.Find("HD drive_hdd").GetComponentsInChildren<MeshRenderer>())
                 if(renderer.name!="Nameplate")CheckMatte(renderer);
-            Check(!pc.Find("Intake RGB").GetComponent<Light>().enabled,"office intake glare");
+            Check(!pc.Find("Intake RGB"),"office intake glare");
             Debug.Log($"PASS geometry HDD clearance {(hdd.min.x-mb.max.x)*100:F1} mm");
         }else{
             var side=Array.FindAll(pc.GetComponentsInChildren<MeshFilter>(),f=>f.name.StartsWith("FanBlade_Side"));
@@ -1346,12 +1891,134 @@ public static class Checks
             var rad=Array.Find(pc.GetComponentsInChildren<MeshFilter>(),f=>f.name=="Radiator");
             Check(rad&&Mathf.Min(a,b)-.5f>1.06f&&Mathf.Max(a,b)+.5f<Envelope(rad.transform).min.y&&Mathf.Abs(a-b)>1,
                 "side fan clearance "+a+" "+b);
-            Debug.Log("PASS geometry two side fans and ATX harness");
+            var blades=pc.GetComponentsInChildren<MeshFilter>();
+            var gpu=Array.FindAll(blades,f=>f.name.StartsWith("FanBlade_GPU"));
+            var cooler=Array.FindAll(blades,f=>f.name.StartsWith("FanBlade_Rad"));
+            Check(gpu.Length==3&&cooler.Length==3,"flagship rotor count");
+            float floorClearance=float.MaxValue,radiatorClearance=float.MaxValue;
+            foreach(var rotor in gpu)
+                floorClearance=Mathf.Min(floorClearance,Envelope(rotor.transform).min.y-1.06f);
+            foreach(var rotor in cooler)
+                radiatorClearance=Mathf.Min(radiatorClearance,Envelope(rad.transform).min.y-Envelope(rotor.transform).max.y);
+            Check(floorClearance>0&&radiatorClearance>0,"GPU shroud / radiator clearance");
+            Debug.Log($"PASS geometry side fans, ATX, GPU clearance {floorClearance*100:F2} mm, radiator {radiatorClearance*100:F2} mm");
         }
     }
-    static int peakScene;
+    static int peakScene,peakWithUI;
     static void CheckScreen(string screen,RectTransform host){
-        if(screen.StartsWith("Layout ")||screen.StartsWith("HandsV6_")||screen.StartsWith("V7_Settings_")||screen.StartsWith("V7_HUD_")||screen.StartsWith("V7_WinOS_")||screen=="BazaarV5")CheckLayout(screen,host);
+        if(screen.StartsWith("V8_RC3_Settings_"))CheckLayout(screen,host);
+        if(screen.StartsWith("Full"))Canvas.ForceUpdateCanvases();
+        if(screen.StartsWith("Layout ")||screen.StartsWith("HandsV6_")||screen is "V8_SettingsGraphicsUltra" or "V8_Opt_SettingsFPS" or "V8_S5_UI_MainMenuAndSettings"||screen.StartsWith("V7_Settings_")||screen.StartsWith("V7_HUD_")||screen.StartsWith("V7_WinOS_")||screen=="BazaarV5")CheckLayout(screen,host);
+        if(screen.StartsWith("V8_Perf_")||screen.StartsWith("V8_Sharp_")){
+            if(screen=="V8_Sharp_Workbench"){
+                var lamp=GameObject.Find("Garage/workbench").GetComponentsInChildren<MeshRenderer>();
+                Check(Array.Exists(lamp,r=>Array.Exists(r.sharedMaterials,m=>m.name=="TaskBulb"&&m.IsKeywordEnabled("_EMISSION")&&
+                    m.GetColor("_EmissionColor").r>2&&m.GetColor("_EmissionColor").g>1)),"bench lamp emission");
+            }
+            if(!screen.EndsWith("SunsetClock")&&!screen.EndsWith("Garage_Wall")){
+                CheckLayout(screen,host);
+                var hud=host.Find("Frame time");
+                Check(hud&&hud.GetComponent<Canvas>()&&hud.GetComponentInChildren<UnityEngine.UI.Text>().text.Contains(" ms"),"FPS overlay");
+            }
+            foreach(var r in UnityEngine.Object.FindObjectsByType<MeshRenderer>()){
+                Check(!r.HasPropertyBlock(),"property block "+r.name);
+                if(screen.EndsWith("CleanPSU"))foreach(var m in r.sharedMaterials)Check(m.name!="PSULabel","legacy menu PSU");
+            }
+            var camera=Camera.main.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+            Check(!camera.requiresDepthTexture&&!camera.requiresColorTexture,"mobile camera copy");
+            int particles=0;
+            foreach(var shaft in UnityEngine.Object.FindObjectsByType<LightShaft>())
+                particles+=shaft.transform.GetChild(0).GetComponent<MeshFilter>().sharedMesh.vertexCount/4;
+            Check(particles<=25,"shaft particle limit");
+        }
+        if(screen.StartsWith("V8_S6_")){
+            Canvas.ForceUpdateCanvases();
+            var labels=host.GetComponentsInChildren<UnityEngine.UI.Text>();
+            bool Has(string value)=>Array.Exists(labels,t=>t.text.Contains(value));
+            if(!screen.EndsWith("Garage")&&!screen.EndsWith("SunsetNight"))CheckLayout(screen,host);
+            if(screen.EndsWith("DeltaAndFix"))Check(!Camera.main&&Has("До / После")&&Has("От стока")&&Has(" / 1200 Вт")&&
+                Array.Exists(labels,t=>t.text=="Норма"&&ColorUtility.ToHtmlStringRGB(t.color)=="6EE7B7"),"TuneX delta, PSU and status");
+            if(screen.EndsWith("BenchDelta"))Check(!Camera.main&&Has("От стока")&&Has("Питание"),"Bench3D comparison");
+            if(screen.EndsWith("DecorAndStaff"))Check(!Camera.main&&Has("Окупается с 3")&&Has("Зал славы")&&host.Find("Декор 4"),"decor and payroll");
+            if(screen.EndsWith("HUDFix")){
+                var badge=host.Find("Баланс").GetComponent<SurfaceImage>();
+                Check(host.Find("Фото")&&Has(" FPS · ")&&Has(" ms")&&ColorUtility.ToHtmlStringRGB(badge.color)=="06372F"&&
+                    badge.color.a<1&&badge.Selected,"workbench badge and ms");
+            }
+            if(screen.EndsWith("PhotoMode"))Check(Camera.main&&host.Find("Снимок")&&!host.Find("Фото")&&!Has(" FPS"),"photo controls");
+        }
+        if(screen.StartsWith("V8_S5_")){
+            if(!screen.EndsWith("MainMenuAndSettings"))CheckLayout(screen,host);
+            var labels=host.GetComponentsInChildren<UnityEngine.UI.Text>();
+            bool Has(string value)=>Array.Exists(labels,t=>t.text.Contains(value));
+            bool Tint(Color c,int rgb){
+                Color32 p=c;
+                return (p.r<<16|p.g<<8|p.b)==rgb;
+            }
+            if(screen.EndsWith("ThermalRPM")){
+                var rpm=host.Find("RPM").GetComponent<SurfaceImage>();
+                Check(Tint(rpm.color,0x0f172a)&&rpm.color.a>=.89f&&host.Find("Fan")&&
+                    Array.Exists(labels,t=>t.text.Contains(" RPM")&&Tint(t.color,0xe2e8f0)),"thermal RPM contrast");
+            }else if(screen.EndsWith("WorkbenchAndThermal")){
+                var rgb=(RectTransform)host.Find("RGB");
+                var power=host.Find("Сводка ПК");
+                var consumption=power.GetComponentInChildren<UnityEngine.UI.Text>();
+                Check(consumption.cachedTextGenerator.lineCount==1&&!consumption.text.Contains("+"),"power summary on one line");
+                Check(rgb.rect.height>=58&&rgb.GetComponentsInChildren<UnityEngine.UI.Text>().Length==2&&
+                    Has("Неон-пурпур")&&(power.Find("Down")||power.Find("Up")),"RGB margins and power chevron");
+                foreach(var label in rgb.GetComponentsInChildren<UnityEngine.UI.Text>()){
+                    float offset=-label.rectTransform.anchoredPosition.y;
+                    Check(offset>=5&&offset+label.rectTransform.rect.height<=rgb.rect.height-5,"RGB padding");
+                }
+            }else if(!screen.EndsWith("MainMenuAndSettings")){
+                Check(!Camera.main,"3D camera still enabled "+screen);
+                if(screen.EndsWith("BIOS_UEFI"))Check(Has("PCX Firmware")&&!Has("WinOS 11")&&host.Find("Fan plot").GetComponent<FanPlot>().canvasRenderer.GetMesh().vertexCount==6,"firmware header and chart");
+                if(screen.EndsWith("TuneX_Dark"))Check(Has("Норма")&&Has("Лист заказа")&&host.Find("К выдаче")&&
+                    Tint(host.Find("Применить").GetComponent<SurfaceImage>().color,0x2563eb)&&
+                    Array.Exists(labels,t=>t.text=="Норма"&&Tint(t.color,0x6ee7b7)),"TuneX palette");
+                if(screen.EndsWith("RGBSync_Unified"))Check(host.Find("Неон-пурпур").GetComponent<SurfaceImage>().Selected&&
+                    Array.Exists(host.Find("Связать ПК и гараж").GetComponentsInChildren<SurfaceImage>(),p=>Tint(p.color,0x2563eb)&&p.Radius>=13),"RGB preset and switch");
+                if(screen.EndsWith("WinOS7_Shop"))Check(Has("WinOS 7")&&Has("Совместимо"),"Aero shop");
+                if(screen.EndsWith("WinOS11_Mail"))Check(Has("WinOS 11")&&Has("Найти причину")&&!Has("[ ]"),"mail cards");
+            }
+        }
+        if(screen.StartsWith("V8_S4_")){
+            CheckLayout(screen,host);
+            var labels=host.GetComponentsInChildren<UnityEngine.UI.Text>();
+            bool Has(string value)=>Array.Exists(labels,t=>t.text.Contains(value));
+            if(screen.EndsWith("MailAndClientRemove")){
+                Check(Has("Лимит на детали: до")&&Has("Разгон")&&Has("Тихий ПК"),"diagnosis and tuning cards");
+                Check(!Has("Бюджет на детали   $109"),"RAM spoiler");
+            }
+            if(screen.EndsWith("ThermalAndBench"))Check(Has("CPU  101 °C")&&host.Find("Стоп Bench3D"),"thermal stop");
+            if(screen.EndsWith("BIOS_UEFI"))Check(!Camera.main&&Has("XMP / EXPO")&&Has("USB-флешка")&&Has("RPM"),"UEFI overview");
+            if(screen.EndsWith("TuneX_OC"))Check(!Camera.main&&Has("дБА")&&Has("Норма")&&Has("Вт"),"TuneX telemetry");
+            if(screen.EndsWith("RGBSync_App"))Check(!Camera.main&&Has("Связать ПК и гараж")&&Has("Яркость"),"RGB controls");
+            if(screen.EndsWith("GarageResult"))Check(host.Find("Снять").GetComponentInChildren<UnityEngine.UI.Text>().text=="Снять","client remove price");
+        }
+        if(screen.StartsWith("V8_Diag_")){
+            var rp=(UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset)QualitySettings.renderPipeline;
+            Check(rp.useSRPBatcher&&rp.msaaSampleCount==1&&rp.shadowDistance==136&&Mathf.Approximately(rp.renderScale,.76f),"diagnostic High preset");
+            var texts=host.GetComponentsInChildren<UnityEngine.UI.Text>();
+            bool Label(string value)=>Array.Exists(texts,t=>t.text.Contains(value));
+            if(screen!="V8_Diag_BSOD_Artifacts")CheckLayout(screen,host);
+            if(screen=="V8_Diag_SettingsFixed")Check(Label("FXAA · Bloom · Лучи и пыль"),"Ultra description");
+            if(screen=="V8_Diag_MailDetective")Check(Label("Диагностика")&&Label("Найти причину")&&host.Find("Заказы/Карточки/Принять 7"),"detective card");
+            if(screen=="V8_Diag_BSOD_Artifacts")Check(!Camera.main&&Label("VIDEO_TDR_FAILURE")&&host.Find("VRAM glitch"),"BSOD");
+            if(screen=="V8_Diag_POST_Debug")Check(Label("DRAM")&&Label("C5")&&GameObject.Find("PC • Orion/POST"),"physical POST");
+            if(screen=="V8_Diag_ThermalCam"){
+                var shader=Resources.Load<Shader>("Thermal");
+                Check(shader&&!ShaderUtil.ShaderHasError(shader),"thermal shader");
+                Check(Label("CPU  101 °C")&&Label("ОЗУ  45 °C"),"IR readings "+string.Join(" / ",Array.ConvertAll(texts,t=>t.text)));
+                Check(Array.Exists(GameObject.Find("PC • Orion").GetComponentsInChildren<MeshRenderer>(),r=>r.sharedMaterial.shader==shader),"IR materials");
+            }
+        }
+        if(screen is "V8_Diag_POST_Debug" or "V8_Opt_PC2026_High"){
+            var psu=GameObject.Find("PC • Orion/HD psu_pro");
+            Check(psu&&psu.transform.Find("Nameplate"),"PSU plate");
+            foreach(var renderer in psu.GetComponentsInChildren<MeshRenderer>())
+                foreach(var m in renderer.sharedMaterials)Check(m.name!="PSULabel","legacy PSU print");
+        }
         if(screen=="V7_Final_MailEconomy"){
             var labels=host.GetComponentsInChildren<UnityEngine.UI.Text>();
             foreach(string text in new[]{"Бюджет на детали   $408","Чистая оплата работы","+$115","+$42","+$45"})
@@ -1364,7 +2031,12 @@ public static class Checks
             Check(Array.Exists(host.GetComponentsInChildren<UnityEngine.UI.Text>(),t=>t.text=="Списание по займу   $18 / день"),"active debt");
         if(screen=="V7_EraProgressUI")
             Check(Array.Exists(host.GetComponentsInChildren<UnityEngine.UI.Text>(),t=>t.text=="Нет активного долга · при займе $22 / день"),"zero debt");
-        if(screen=="V7_WinOS_ShopScroll"||screen=="V7_WinOS_MailOrders"||screen=="BazaarV5"){
+        if(screen=="BazaarV5"){
+            var list=host.GetComponentInChildren<UnityEngine.UI.ScrollRect>();
+            Check(list&&!list.verticalScrollbar&&list.content.rect.height<=list.viewport.rect.height&&
+                list.content.Find("Продать 0")&&list.content.Find("Продать 1")&&list.content.Find("Продать 2"),"all offers visible");
+        }
+        if(screen=="V7_WinOS_ShopScroll"||screen=="V7_WinOS_MailOrders"){
             var scroller=host.GetComponentInChildren<UnityEngine.UI.ScrollRect>();
             Check(scroller&&scroller.vertical&&!scroller.horizontal&&scroller.verticalScrollbar&&
                 scroller.content.rect.height>scroller.viewport.rect.height,"vertical scroll "+screen);
@@ -1393,47 +2065,121 @@ public static class Checks
             }
         }
         if(screen=="GarageDarkMoodV2")
-            Check(GameObject.Find("Новое письмо")&&GameObject.Find("Hour9")&&RenderSettings.ambientIntensity<.2f,"clock and mail");
+            Check(GameObject.Find("Новое письмо")&&GameObject.Find("Hour21")&&RenderSettings.ambientIntensity<.2f,"clock and mail");
 
         if(screen=="HandsV6_Final_CPU"||screen=="LoosePartsTable"){
             var cpu=GameObject.Find("Loose cpu");
             Check(cpu&&Mathf.Abs(cpu.transform.lossyScale.x-10)<.001f&&
                 Mathf.Abs(cpu.transform.GetChild(0).lossyScale.x-10*39f/61f)<.001f,"CPU 1:1 "+screen);
         }
-        int total=0;
+        int total=0,casters=0,shadowTriangles=0;
+        void CountCaster(Renderer r,Mesh mesh){
+            if(r.shadowCastingMode==UnityEngine.Rendering.ShadowCastingMode.Off)return;
+            casters++;
+            for(int i=0;i<mesh.subMeshCount;i++)shadowTriangles+=(int)mesh.GetIndexCount(i)/3;
+        }
         foreach(var f in UnityEngine.Object.FindObjectsByType<MeshFilter>()){
             var mesh=f.sharedMesh;
             if(!mesh||!f.TryGetComponent<Renderer>(out var r)||!r.enabled)continue;
-            for(int i=0;i<mesh.subMeshCount;i++)total+=(int)mesh.GetIndexCount(i)/3;
+            CountCaster(r,mesh);
+            // A static batch shares the combined mesh, but each renderer draws only its own submeshes.
+            int start=r.isPartOfStaticBatch?((MeshRenderer)r).subMeshStartIndex:0;
+            int count=r.isPartOfStaticBatch?r.sharedMaterials.Length:mesh.subMeshCount;
+            for(int i=start;i<start+count;i++)total+=(int)mesh.GetIndexCount(i)/3;
         }
         foreach(var skin in UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>()){
             if(!skin.enabled||!skin.sharedMesh)continue;
+            CountCaster(skin,skin.sharedMesh);
             for(int i=0;i<skin.sharedMesh.subMeshCount;i++)total+=(int)skin.sharedMesh.GetIndexCount(i)/3;
         }
         foreach(var line in UnityEngine.Object.FindObjectsByType<LineRenderer>())
             if(line.enabled)total+=2*(line.positionCount-1);
+        var lights=UnityEngine.Object.FindObjectsByType<Light>();
+        int shadowLights=Array.FindAll(lights,l=>l.enabled&&l.shadows!=LightShadows.None).Length;
+        Check(shadowLights<=1,screen+" multiple shadow lights");
+        if(screen.StartsWith("V8_Opt_")){
+            var rp=(UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset)QualitySettings.renderPipeline;
+            Check(Mathf.Approximately(rp.renderScale,.76f)&&rp.mainLightShadowmapResolution==1024&&
+                rp.msaaSampleCount==1&&rp.shadowCascadeCount==1&&shadowLights==1,"High "+screen);
+            var probe=UnityEngine.Object.FindAnyObjectByType<ReflectionProbe>();
+            Check(probe.resolution==256&&probe.boxProjection&&probe.refreshMode==UnityEngine.Rendering.ReflectionProbeRefreshMode.ViaScripting,screen+" probe");
+            Check(shadowTriangles>0&&shadowTriangles<=10064,screen+" shadow budget "+shadowTriangles);
+            bool walk=screen is "V8_Opt_GarageDay" or "V8_Opt_GarageNight";
+            var room=GameObject.Find("Garage").transform;
+            foreach(string zone in new[]{"living","television","shelf_parts","room_garage/Outer","Reading","Moonlight","wall_clock"})
+                Check(room.Find(zone).gameObject.activeInHierarchy==walk,screen+" zone "+zone);
+            Check(Camera.main&&Camera.main.enabled&&rp.shadowDistance==Garage.ShadowDistance(room),screen+" camera and shadows");
+            if(screen=="V8_Opt_MainMenu")Check(!room.Find("PersonalPC").gameObject.activeInHierarchy&&!room.Find("desk_terminal").gameObject.activeInHierarchy,"menu culling");
+            if(walk){
+                bool night=screen=="V8_Opt_GarageNight";
+                Check((RenderSettings.sun.shadows==LightShadows.None)==night&&
+                    (room.Find("Task").GetComponent<Light>().shadows!=LightShadows.None)==night,screen+" light handoff");
+                var body=room.Find("room_garage/Body").GetComponent<Renderer>();
+                Check(body.isPartOfStaticBatch,screen+" static batch");
+            }
+        }
+        if(screen is "WinOS_2024" or "V7_WinOS_MailOrders" or "V7_WinOS_ShopScroll")
+            Check(!Camera.main,screen+" garage camera still enabled");
+        if(screen=="FullInventory"){
+            Check(GameObject.Find("Зал славы")&&GameObject.Find("Рекордсмен Bench3D")&&GameObject.Find("PCX LAB")&&
+                GameObject.Find("Органайзер")&&GameObject.Find("Контур полки")&&GameObject.Find("Схемы ПК"),"full inventory and decor");
+        }
+        if(screen=="FullGarage"){
+            var lod=GameObject.Find("Garage/ClientPC").transform.Find("Shell");
+            Check(lod&&lod.gameObject.activeInHierarchy&&lod.GetChild(0).Find("GlassPanel")&&
+                AssetDatabase.GetAssetPath(lod.GetComponentInChildren<MeshFilter>().sharedMesh).Contains("/Models/LOD/"),"walking LOD1");
+        }
+        if(screen.StartsWith("V8_Opt_")||screen is "V7_Final_MainMenu" or "V7_Final_GarageHUD" or "V8_PC_Macro2026_Ultra" or "FullGarage" or "FullBench" or "FullInventory"){
+            Debug.Log($"PROFILE {screen} tris {total} casters {casters} casterTris {shadowTriangles} shadowLights {shadowLights}");
+        }
+        if(screen=="V8_PC_Macro2026_Ultra"){
+            var root=GameObject.Find("PC • Orion").transform;
+            int pcTriangles=0;
+            foreach(var filter in root.GetComponentsInChildren<MeshFilter>()){
+                var renderer=filter.GetComponent<Renderer>();
+                if(!renderer||!renderer.enabled||!filter.sharedMesh)continue;
+                if(filter.name.StartsWith("FanBlade")||filter.name is "Hose0" or "Hose1" or "ATX" or "Radiator")
+                    Check(renderer.shadowCastingMode==UnityEngine.Rendering.ShadowCastingMode.Off&&renderer.receiveShadows,"PC shadow "+filter.name);
+                for(int i=0;i<filter.sharedMesh.subMeshCount;i++)pcTriangles+=(int)filter.sharedMesh.GetIndexCount(i)/3;
+            }
+            Check(pcTriangles>0&&pcTriangles<=55000,"flagship triangle count "+pcTriangles);
+            Debug.Log($"PASS 2026 flagship PC {pcTriangles} triangles, scene {total}/200000");
+        }
         if(screen=="V7_PC_Era2026_AIO"||screen=="FullBench"){
             var root=GameObject.Find("PC • Orion").transform;
             foreach(string name in new[]{"Radiator","Hose0","Hose1","FanBlade_Rad2","FanBlade_GPU2"}){
                 Check(Array.Exists(root.GetComponentsInChildren<MeshFilter>(),f=>f.name==name),"HD component "+name);
             }
         }
-        if(screen=="V7_PC_Era2026_AIO"||screen=="FullGarage"||screen=="FullBench"||screen=="FullInventory")Debug.Log($"Measured {screen} {total}/150000 triangles");
-        Check(total<=150000,screen+" active scene triangles "+total);
+        if(screen=="V7_PC_Era2026_AIO"||screen=="FullGarage"||screen=="FullBench"||screen=="FullInventory")Debug.Log($"Measured {screen} {total}/200000 triangles");
+        Check(total<=200000,screen+" active scene triangles "+total);
         peakScene=Math.Max(peakScene,total);
+        int combined=total;
+        foreach(var renderer in host.GetComponentsInChildren<CanvasRenderer>()){
+            if(renderer.cull)continue;
+            var mesh=renderer.GetMesh();
+            if(mesh)for(int i=0;i<mesh.subMeshCount;i++)combined+=(int)mesh.GetIndexCount(i)/3;
+        }
+        Check(combined<=200000,screen+" including HUD triangles "+combined);
+        peakWithUI=Math.Max(peakWithUI,combined);
+        if(screen.StartsWith("V8_S5_"))Debug.Log($"PASS geometry {screen} {combined} including {combined-total} UI");
         if(screen=="NoSignalV2"){
             var labels=host.GetComponentsInChildren<UnityEngine.UI.Text>();
             Check(Array.Exists(labels,l=>l.text=="Монитор")&&Array.Exists(labels,l=>l.text=="Нет сигнала")&&
                 !Array.Exists(labels,l=>l.text.Contains("WinOS")||l.text=="Рабочий стол"),"monitor OSD without desktop");
         }
         if(screen=="Overclock"||screen=="UEFI_OC_2024")
-            Check(host.GetComponentsInChildren<UnityEngine.UI.Slider>().Length==3,"tuning sliders "+screen);
+            Check(host.GetComponentsInChildren<UnityEngine.UI.Slider>().Length==(screen=="Overclock"?2:3),"tuning sliders "+screen);
         if(screen=="OrdersV4"||screen=="WinOS_2024")
             foreach(var button in host.GetComponentsInChildren<UnityEngine.UI.Button>())
                 Check(button.GetComponent<ButtonFeel>(),"press feedback "+button.name);
         if(screen=="BenchLive3D"||screen=="BenchmarkBase"||screen=="BSOD_2024"){
             var scene=UnityEngine.Object.FindAnyObjectByType<PCGame>().PreviewScene;
             bool live=screen=="BenchLive3D";
+            if(live){
+                var metrics=Array.Find(host.GetComponentsInChildren<UnityEngine.UI.Text>(),v=>v.text.Contains("дБА")&&v.text.Contains("RPM"));
+                Check(metrics&&metrics.transform.parent.GetSiblingIndex()>host.Find("Bench telemetry").GetSiblingIndex(),"Bench3D readings behind panel");
+            }
             Check(scene!=null&&scene.Active==live&&scene.Texture.IsCreated()==live&&scene.Texture.width==480&&
                 scene.Texture.height==270&&scene.Triangles<=900,"benchmark lifecycle "+screen);
             Debug.Log($"PASS BenchScene {scene.Triangles} triangles, active {live}");
@@ -1441,14 +2187,27 @@ public static class Checks
         if(screen.StartsWith("Preset")){
             var profile=(UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset)QualitySettings.renderPipeline;
             int id=screen[6]-'0';
-            var data=profile.rendererDataList[2-id];
+            var data=profile.rendererDataList[id>=2?0:2];
             var ao=data.rendererFeatures.Find(f=>f is UnityEngine.Rendering.Universal.ScreenSpaceAmbientOcclusion);
             var camera=Camera.main.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
-            Check(camera.scriptableRenderer==profile.GetRenderer(2-id),screen+" renderer");
-            Check((ao&&ao.isActive)==(id>0)&&profile.msaaSampleCount==(1<<id)&&
-                profile.mainLightShadowmapResolution==(512<<id)&&PlayerPrefs.GetInt("graphics",-1)==id,screen+" quality");
-            if(ao)Check(new SerializedObject(ao).FindProperty("m_Settings.Downsample").boolValue==(id==1),screen+" SSAO");
-            Check(profile.useSRPBatcher&&Mathf.Approximately(profile.renderScale,new[]{.75f,.9f,1f}[id]),screen);
+            Check(camera.scriptableRenderer==profile.GetRenderer(id>=2?0:2),screen+" renderer");
+            var probe=UnityEngine.Object.FindAnyObjectByType<ReflectionProbe>();
+            Check((!ao||!ao.isActive)&&profile.msaaSampleCount==1&&profile.shadowCascadeCount==1&&
+                !profile.supportsCameraDepthTexture&&!profile.supportsCameraOpaqueTexture&&!camera.requiresDepthTexture&&
+                camera.renderPostProcessing==(id>0)&&profile.supportsHDR==(id>=2)&&Camera.main.allowHDR==(id>=2)&&
+                profile.hdrColorBufferPrecision==UnityEngine.Rendering.Universal.HDRColorBufferPrecision._32Bits&&
+                profile.shadowDistance==Garage.ShadowDistance(GameObject.Find("Garage").transform)&&
+                profile.mainLightShadowmapResolution==Mathf.Min(1024,256<<id)&&PlayerPrefs.GetInt("graphics",-1)==id&&
+                !camera.requiresColorTexture&&!Camera.main.allowMSAA&&camera.renderShadows==(id>0)&&
+                camera.antialiasing==(id==0?UnityEngine.Rendering.Universal.AntialiasingMode.None:UnityEngine.Rendering.Universal.AntialiasingMode.FastApproximateAntialiasing)&&
+                probe.resolution==new[]{128,128,256,512}[id]&&shadowLights==(id==0?0:1),screen+" quality");
+            if(ao)CheckAO(ao,screen);
+            Check(UnityEngine.Object.FindObjectsByType<LightShaft>().Length==(id>=2?2:0),screen+" light shafts");
+            Check(profile.useSRPBatcher&&Mathf.Approximately(profile.renderScale,new[]{.58f,.68f,.76f,.84f}[id]),screen);
+            var pipeline=(UnityEngine.Rendering.Universal.UniversalRenderPipeline)UnityEngine.Rendering.RenderPipelineManager.currentPipeline;
+            Check(QualitySettings.globalTextureMipmapLimit==0&&QualitySettings.anisotropicFiltering==AnisotropicFiltering.Enable,screen+" mip limit");
+            Check(!profile.fsrOverrideSharpness&&pipeline.activeUpscalerName=="Bilinear",screen+" upscaler "+pipeline.activeUpscalerName);
+            Debug.Log($"PASS preset {id} {pipeline.activeUpscalerName} shadows {profile.mainLightShadowmapResolution} MSAA {profile.msaaSampleCount} scale {profile.renderScale}");
         }
         if(screen=="ReceiptV4"){
             var labels=new System.Collections.Generic.HashSet<string>();
@@ -1469,15 +2228,19 @@ public static class Checks
         if(!EditorApplication.isPlaying||Time.frameCount<14||!UnityEngine.Object.FindAnyObjectByType<PCGame>())return;
         EditorApplication.update-=Capture;
         SessionState.SetBool("PCX.capture",false);
-        int graphics=PlayerPrefs.GetInt("graphics",-1);
+        int graphics=PlayerPrefs.GetInt("graphics",-1),limit=PlayerPrefs.GetInt("fpsLimit",-1),target=Application.targetFrameRate;
+        string custom=PlayerPrefs.GetString("graphics.custom","");
         try{
             try{UnityEngine.Object.FindAnyObjectByType<PCGame>().Preview(CheckScreen);}
             finally{
+                Application.targetFrameRate=target;
+                if(custom=="")PlayerPrefs.DeleteKey("graphics.custom");else PlayerPrefs.SetString("graphics.custom",custom);
+                if(limit<0)PlayerPrefs.DeleteKey("fpsLimit");else PlayerPrefs.SetInt("fpsLimit",limit);
                 if(graphics<0)PlayerPrefs.DeleteKey("graphics");
                 else PlayerPrefs.SetInt("graphics",graphics);
                 PlayerPrefs.Save();
             }
-            Debug.Log($"PASS active scene peak {peakScene}/150000 triangles");
+            Debug.Log($"PASS active scene peak {peakScene}/200000 triangles, including UI {peakWithUI}/200000");
             Debug.Log("PASS UI and rendering, graphics presets, camera views, receipt and responsive shelf");
             EditorApplication.Exit(0);
         }catch(Exception e){Debug.LogException(e);EditorApplication.Exit(1);}

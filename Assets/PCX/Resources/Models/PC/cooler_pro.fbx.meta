@@ -27,6 +27,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Powder
+    second: {fileID: 2100000, guid: d053dfdbe3068fa4a81af19cb5b7a679, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: RGB
     second: {fileID: 2100000, guid: 2fc7f7858a4de2a4c9226306b2fbaa71, type: 2}
   materials:

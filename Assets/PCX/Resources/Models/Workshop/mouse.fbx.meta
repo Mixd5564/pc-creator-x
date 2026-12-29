@@ -27,6 +27,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Rubber
+    second: {fileID: 2100000, guid: 30f7a43611f92aa4fa6ca8a4aec4a36a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Steel
     second: {fileID: 2100000, guid: d75739e5b454068488581313a72a8401, type: 2}
   materials:

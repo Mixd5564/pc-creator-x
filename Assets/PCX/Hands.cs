@@ -213,7 +213,8 @@ public partial class PCGame
         var note=Tile(hands.Carrying?R-width:x-width/2,hands.Carrying?y-129:y-57,width,40,ink,.92f);
         placementNote=Txt("",0,0,width,40,17,white,1,TextAnchor.MiddleCenter,note.transform);
     }
-    void Aim(float dt){
+    static readonly string[] DropLabels={"Можно поставить","Можно поставить · 1","Можно поставить · 2","Можно поставить · 3","Можно поставить · 4"};
+    string Aim(float dt){
         var h=game.Layout;
         var ray=new Ray(cam.transform.position,cam.transform.forward);
         int hit=-1;
@@ -236,9 +237,7 @@ public partial class PCGame
         if(!inReach)carryError="";
         pick.gameObject.SetActive(hit>=0);
         place.gameObject.SetActive(h.Carrying);turn.gameObject.SetActive(h.Carrying);
-        placementNote.transform.parent.gameObject.SetActive(h.Carrying||hit>=0);
         if(h.Carrying){
-            use.gameObject.SetActive(false);
             float d=ray.direction.y<-.01f?-ray.origin.y/ray.direction.y:100;
             var pt=ray.GetPoint(d);
             candidate=new Placement(pt.x,pt.z,h.rotation);
@@ -271,10 +270,10 @@ public partial class PCGame
                 recycle.gameObject.SetActive(h.CanDiscard&&AtBin);
                 sell.gameObject.SetActive(validDrop&&candidate.Table==2&&h.OfferUsed(game)>0);
             }
-            placementNote.text=carryError!=""?carryError:!shown?"Наведите на стол или полку":validDrop?candidate.shelf>0?"Можно поставить · "+candidate.shelf:"Можно поставить":"Занято";
+            placementNote.text=carryError!=""?carryError:!shown?"Наведите на стол или полку":validDrop?DropLabels[candidate.shelf]:"Занято";
             placementNote.color=C(carryError!=""?danger:!shown?white:validDrop?good:danger);
             rig.Carry(h,candidate,shown,validDrop,Mathf.Sin(stride*2)*velocity.magnitude*.047f,dt);
-            return;
+            return null;
         }
         if(hit>=0&&(changed||placementNote.text=="")){
             placementNote.text=hit==1&&game.resale?"ПК на продажу":h.Label((Item)hit);
@@ -287,13 +286,13 @@ public partial class PCGame
         int desk=hit>=0?h.At((Item)hit).Table:closest;
         bool display=hit>=0&&Carryable.Port((Item)hit)==1;
         bool usable=hit<2&&desk<2&&desk>=0&&h.Computer(desk,game)>=0;
-        use.gameObject.SetActive(display||usable);
-        actionLabel.text=hit>=0?"Использовать":desk==0?"Рабочий ПК":"К верстаку";
+        if(!display&&!usable)return null;
+        return hit>=0?"Использовать":desk==0?"Рабочий ПК":"К верстаку";
     }
     void UseTarget(){
         if(UseLiving())return;
         if(aimedSwitch&&!game.Layout.Carrying){
-            aimedSwitch.Set(!aimedSwitch.On,!Application.isBatchMode);
+            aimedSwitch.Set(!aimedSwitch.On,!Application.isBatchMode);vibration.Pulse(15);Save();
             actionLabel.text=aimedSwitch.Caption;
             fx.Play("light_switch");
             return;
@@ -330,6 +329,7 @@ internal sealed partial class Rig
         var overlay=handsCamera.GetUniversalAdditionalCameraData();
         overlay.renderType=CameraRenderType.Overlay;
         overlay.renderShadows=false;
+        overlay.SetRenderer(2);
         cam.cullingMask&=~(1<<GripLayer);
         cam.GetUniversalAdditionalCameraData().cameraStack.Add(handsCamera);
         grip=UnityEngine.Object.Instantiate(Resources.Load<GameObject>("Models/Workshop/hands_fp"),cam.transform,false).transform;

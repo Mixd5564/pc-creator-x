@@ -5,11 +5,13 @@ public partial class Workshop
 {
     static int Percent(int price,int rate)=>(price*rate+50)/100;
     int Rate(int arcade,int standard,int realistic)=>Real?realistic:Manual?standard:arcade;
-    int LaborRate(int standard)=>Percent(standard,Rate(115,100,85))+workers*(Wage*2/5);
+    int LaborRate(int standard)=>Percent(standard,Rate(115,100,85))+workers*ExtraLabor;
     public static int Capital(AssemblyDifficulty mode)=>mode==AssemblyDifficulty.Arcade?750:mode==AssemblyDifficulty.Standard?550:400;
     public int RentToday=>Catalog?Percent(35+EraIndex*10+room*25,Rate(85,100,120)):Rent[room];
     public int Wage=>Catalog?65+EraIndex*9:45;
     public int Interest=>Catalog?Rate(18,22,28):15;
+    public int ExtraLabor=>Wage*2/5;
+    public int BreakEven=>(Wage+ExtraLabor-1)/ExtraLabor;
     public int Salary=>workers*Wage;
     public int Daily=>RentToday+Salary+(debt>0?Interest:0);
     public bool Repay(int amount){

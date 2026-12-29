@@ -32,8 +32,18 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: PCB_mb_armor
+    second: {fileID: 2100000, guid: 90161637dba8a9e49a7ee6f3a52e6bba, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Paper
     second: {fileID: 2100000, guid: 9aafdbac376d43d4d8a4a6ea74434532, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Powder
+    second: {fileID: 2100000, guid: d053dfdbe3068fa4a81af19cb5b7a679, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule

@@ -80,7 +80,9 @@ internal sealed class Metal
         mesh.SetVertices(vertices); mesh.SetNormals(normals); mesh.SetColors(colors);
         mesh.SetTriangles(indices,0); mesh.UploadMeshData(true);
         go.GetComponent<MeshFilter>().sharedMesh=mesh;
-        go.GetComponent<MeshRenderer>().sharedMaterial=mat;
+        var renderer=go.GetComponent<MeshRenderer>();
+        renderer.sharedMaterial=mat;
+        renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
         return go.transform;
     }
 }

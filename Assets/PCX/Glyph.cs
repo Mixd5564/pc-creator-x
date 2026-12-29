@@ -2,7 +2,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 public enum Symbol { Case,Cube,Tools,Book,Next,Back,House,Close,Plus,Check,Turn,Zoom,Minus,Undo,
-    Wallet,Day,Target,Screen,Board,Dust,Shield,Gpu,User,Bank,Sound,Mute,Pause,Play,Arrows,Sun,Download,Chip,Power,Previous,Usb,Wifi,Document,Bin,Tune,Gamepad,Vibrate }
+    Wallet,Day,Target,Screen,Board,Dust,Shield,Gpu,User,Bank,Sound,Mute,Pause,Play,Arrows,Sun,Download,Chip,Power,Previous,Usb,Wifi,Document,Bin,Tune,Gamepad,Vibrate,Fan,Down,Up,Camera,Star }
 
 [RequireComponent(typeof(CanvasRenderer))]
 public sealed class Glyph : MaskableGraphic
@@ -49,6 +49,28 @@ public sealed class Glyph : MaskableGraphic
         mesh=vh;mesh.Clear();
         var r=rectTransform.rect;center=r.center;unit=Mathf.Min(r.width,r.height)/24;
         switch(symbol){
+            case Symbol.Star:{
+                int origin=mesh.currentVertCount;
+                mesh.AddVert(center,color,Vector2.zero);
+                for(int i=0;i<10;i++){
+                    float a=i*Mathf.PI/5,radius=i%2==0?11.8f:5.7f;
+                    mesh.AddVert(Point(12+radius*Mathf.Sin(a),12-radius*Mathf.Cos(a)),color,Vector2.zero);
+                }
+                for(int i=0;i<10;i++)mesh.AddTriangle(origin,origin+1+i,origin+1+(i+1)%10);
+                break;
+            }
+            case Symbol.Down:Path(5,9,12,16,19,9);break;
+            case Symbol.Up:Path(5,15,12,8,19,15);break;
+            case Symbol.Fan:
+                Arc(12,12,10);Dot(12,12,1.8f);
+                for(int blade=0;blade<4;blade++){
+                    float a=blade*Mathf.PI*.5f;
+                    for(int i=0;i<5;i++){
+                        float b=a+i*.18f,d=3.1f+i*.88f;
+                        Dot(12+Mathf.Cos(b)*d,12+Mathf.Sin(b)*d,.85f+.31f*i);
+                    }
+                }
+                break;
             case Symbol.Usb: Path(12,21,12,3,9,6);Path(12,3,15,6);Path(12,17,6,12,6,9);Path(12,14,18,10,18,7);Dot(6,9,1.7f);Dot(12,20,2);Rect(17,6,2,2);break;
             case Symbol.Wifi: Arc(12,20,16,46,134);Arc(12,20,11,46,134);Arc(12,20,6,46,134);Dot(12,19,1.8f);break;
             case Symbol.Document: Path(5,2,14,2,19,7,19,22,5,22,5,2);Path(14,2,14,7,19,7);Path(8,12,16,12);Path(8,16,15,16);break;
@@ -82,6 +104,7 @@ public sealed class Glyph : MaskableGraphic
             case Symbol.Vibrate:
                 Path(8,3,16,3,17,4,17,20,16,21,8,21,7,20,7,4,8,3);Path(11,18,13,18);
                 Path(4,7,2,10,4,14,2,17);Path(20,7,22,10,20,14,22,17);break;
+            case Symbol.Camera: Path(2,7,7,7,9,4,15,4,17,7,22,7,22,20,2,20,2,7);Arc(12,13,4);Dot(19,10,1);break;
             case Symbol.Tune: Arc(12,13,9,180,360);Path(12,13,17,7);Dot(12,13,2);Path(4,17,20,17);break;
             case Symbol.Gpu: Rect(3,6,19,12);Arc(9,12,3);Arc(17,12,3);Path(3,3,3,21);Path(8,20,17,20);break;
             case Symbol.User: Arc(12,7,4);Arc(12,22,8,0,180);break;

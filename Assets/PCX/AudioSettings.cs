@@ -20,7 +20,7 @@ public sealed class AudioLevels
         for(int i=0;i<4;i++)this[i]=PlayerPrefs.GetInt(prefix+"mix."+i,values[i]);
         muted=PlayerPrefs.GetInt(prefix+"sound",1)==0;
         radio=PlayerPrefs.GetInt(prefix+"radio",1)!=0;
-        station=Mathf.Clamp(PlayerPrefs.GetInt(prefix+"station",1),1,2);
+        station=Mathf.Clamp(PlayerPrefs.GetInt(prefix+"station",1),1,3);
     }
     public void Store(string prefix=""){
         for(int i=0;i<4;i++)PlayerPrefs.SetInt(prefix+"mix."+i,this[i]);

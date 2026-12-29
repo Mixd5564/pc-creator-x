@@ -5,7 +5,7 @@ public partial class Workshop
     public const int CasePrice=85;
     // A personal project uses the existing nine assembly steps and occupies the client bay.
     public bool resale,checkedForTransport;
-    public string JobTitle=>resale?"ПК на продажу":Jobs[job];
+    public string JobTitle=>resale?"ПК на продажу":Vip?"VIP · Тихий ПК":Jobs[job];
     public bool BuyCase(PartInfo chassis=null){
         if(Catalog)chassis??=Default(9,false);
         int price=chassis?.price??CasePrice;
@@ -35,7 +35,7 @@ public partial class Workshop
     }
     public bool UnsafeHeat=>Catalog&&!legacyOrder&&Ready&&(Hardware||Repair)&&
         (Hot||os.overheated||os.CpuTemp(this,1)>95||os.GpuTemp(this,1)>95);
-    public bool CheckedPC=>missing==0&&job>=0&&!localPC&&!sandbox&&Ready&&!UnsafeHeat&&
+    public bool CheckedPC=>VipRgb&&missing==0&&job>=0&&!localPC&&!sandbox&&Ready&&!UnsafeHeat&&
         (!Catalog||legacyOrder||Cleaning||PostFault()=="")&&
         (Cleaning||checkedForTransport&&!Layout.On(Item.ClientPC,1,this)||os.postPassed&&os.installed&&os.Signal&&PassedBench&&
             (!Cleanup||os.AllConnected)&&(!resale||os.AllConnected&&os.score>0)&&PostFault()==""&&!os.Busy);
@@ -44,7 +44,7 @@ public partial class Workshop
     public bool CanList=>resale&&CheckedPC&&(OnIntake||!Manual&&Layout.On(Item.ClientPC,1,this));
     int ListingBonus(int rate)=>Percent(spent,Rate(rate+1,rate,System.Math.Max(1,rate-1)));
     public int DualBonus=>Dual?(Catalog?ListingBonus(3):45):0;
-    public int LightBonus=>os.rgbMode==RGBMode.Off?0:Catalog?ListingBonus(2):25;
+    public int LightBonus=>os.rgbMode==RGBMode.Off||os.dimming==100?0:Catalog?ListingBonus(2):25;
     public int SystemBonus=>os.installed?(Catalog?ListingBonus(4):65):0;
     public int ScoreBonus=>Catalog?System.Math.Min(os.score/32,ListingBonus(6)):os.score/32;
     public int Estimate=>spent+ScoreBonus+DualBonus+LightBonus+SystemBonus;
@@ -77,7 +77,7 @@ public partial class PCGame
         receiptItems.Clear();
         receiptItems.Add("ПК передан покупателю");
         receiptItems.Add("Оплата получена");
-        fx.Play("cash_register");vibration.Pulse(40);Save();Go(Page.Receipt);
+        fx.Play("cash_register");vibration.Pulse(30);Save();Go(Page.Receipt);
     }
     void MarketUI(){
         OfficeHeader(home.CanList?"Барахолка   /   Продажа ПК":"Барахолка    /    Б/у детали");
@@ -88,10 +88,12 @@ public partial class PCGame
                 for(int i=0;i<offers.Length;i++){
                     var part=offers[i];int cost=home.MarketPrice(part);
                     float y=wy+101+i*80;
-                    Box(wx,y,ww-19,74,0xeaf1f9,1,10);
+                    Slab(wx+2,y+2,ww-22,73,paperCard,10);
+                    Slab(wx+ww-349,y+21,133,33,0xffeac7,10);
+                    Txt("Б/у · риск "+home.DefectRisk+"%",wx+ww-349,y+21,133,33,16,0x854406,1,TextAnchor.MiddleCenter);
                     PreviewImage(part.Icon,wx+8,y+3,68,host);
-                    Txt(part.Title,wx+88,y+4,ww-302,34,19,pen,2);
-                    Txt("В магазине  "+Money(part.price)+"    ·    "+part.year,wx+88,y+38,ww-305,30,17,secondary);
+                    Txt(part.Title,wx+88,y+4,ww-447,34,19,pen,2);
+                    Txt("В магазине  "+Money(part.price)+"    ·    "+part.year,wx+88,y+38,ww-447,30,17,secondary);
                     Key("Купить   "+Money(cost),wx+ww-198,y+13,162,48,()=>OSChange(()=>{
                         notice=Delivered(home.BuyUsed(part))?"Доставлено на приёмку":"Освободите стол приёмки";
                     }),accent,snow,home.balance>=cost,18,1,7).name="Б/у "+part.id;
@@ -129,16 +131,16 @@ public partial class PCGame
         float x=wx+col+22,w=ww-col-22;
         string[] names={"Анна  ·  Для дома","Максим  ·  Для игр","Алексей  ·  Для студии"};
         w-=18;
-        OfficeList("Предложения",x,wy+69,w+18,334,3*133,()=>{
+        OfficeList("Предложения",x,wy+69,w+18,334,3*111,()=>{
         for(int i=0;i<3;i++){
             int id=i,price=home.Offer(i);
-            float y=wy+69+i*133;
-            Box(x,y,w,125,0xf2f5f8,1,8);
-            Icon(Symbol.User,x+14,y+16,27,accent);
-            Txt(names[i],x+52,y+8,w-65,39,19,pen,1);
-            Txt(Money(price),x+18,y+45,140,40,24,pen,1);
-            Txt("Прибыль  +"+Money(price-home.spent),x+18,y+83,w-162,32,17,okGreen,1);
-            Key("Продать",x+w-136,y+57,123,49,()=>SellPC(id),accent,snow,true,18,1,7).name="Продать "+id;
+            float y=wy+69+i*111;
+            Slab(x,y,w,104,paperCard,11);
+            Icon(Symbol.User,x+14,y+10,27,accent);
+            Txt(names[i],x+52,y+6,w-65,34,19,pen,1);
+            Txt(Money(price),x+18,y+36,140,35,24,pen,1);
+            Txt("Прибыль  +"+Money(price-home.spent),x+18,y+70,w-162,28,17,okGreen,1);
+            Key("Продать",x+w-136,y+43,123,49,()=>SellPC(id),accent,snow,true,18,1,7).name="Продать "+id;
         }
         });
     }

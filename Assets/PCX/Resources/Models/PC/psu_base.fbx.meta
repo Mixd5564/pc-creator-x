@@ -29,6 +29,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Ink
     second: {fileID: 2100000, guid: e2f185d61c35bd04581cdd5ca5d650ed, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: PSULabel
+    second: {fileID: 2100000, guid: 404f17964149fd349b7c390a69941921, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0

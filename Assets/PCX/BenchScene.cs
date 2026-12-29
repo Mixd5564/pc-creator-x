@@ -27,7 +27,9 @@ public sealed class BenchScene
         camera.cullingMask=1<<Layer;
         camera.allowHDR=camera.allowMSAA=false;
         camera.nearClipPlane=2;camera.farClipPlane=28;camera.fieldOfView=37;
-        camera.GetUniversalAdditionalCameraData().renderShadows=false;
+        var data=camera.GetUniversalAdditionalCameraData();
+        data.renderShadows=false;
+        data.SetRenderer(2);
         var shader=Resources.Load<Shader>("Orbit");
         for(int i=0;i<materials.Length;i++){
             materials[i]=new Material(shader);
@@ -87,6 +89,7 @@ public sealed class BenchScene
         var crystal=new GameObject("Crystal",typeof(MeshFilter),typeof(MeshRenderer));
         crystal.transform.SetParent(root,false);
         crystal.GetComponent<MeshFilter>().sharedMesh=mesh;
+        crystal.GetComponent<Renderer>().shadowCastingMode=ShadowCastingMode.Off;
         crystal.GetComponent<Renderer>().sharedMaterial=materials[0];
         return crystal.transform;
     }

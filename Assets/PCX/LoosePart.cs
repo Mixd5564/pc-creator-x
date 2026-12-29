@@ -13,7 +13,7 @@ public struct LoosePart
     public string partId;
     public PartInfo Info=>PartCatalog.Find(partId)??PartCatalog.Get(slot,high);
     public string Model=>Info.modelKey;
-    public string Label=>(PartCatalog.Find(partId)?.Title??Workshop.Parts[slot])+(uncheckedPart?" · осмотрите":faulty?" · неисправна":client?" · заказ":original?" · личная":high?" · улучшенная серия":"");
+    public string Label=>(PartCatalog.Find(partId)?.Title??Workshop.Parts[slot])+(uncheckedPart?" · осмотрите":client?" · заказ":faulty?" · неисправна":original?" · личная":high?" · улучшенная серия":"");
     public static bool Supported(int slot)=>slot>=0&&slot<8&&slot!=2;
     public Quaternion Rest=>slot switch {
         6=>Quaternion.Euler(180,0,0),3=>Quaternion.Euler(0,0,90),
@@ -83,14 +83,13 @@ public partial class Hands
         if(Carrying||!LoosePart.Supported(slot)||Bench(w)!=pc||!w.Opened(pc)||!w.InstalledAt(pc,slot))return false;
         var p=new LoosePart{partId=w.Catalog?(pc==0?w.Personal.Installed(slot):w.Selected(slot)).id:null,slot=slot,client=pc==1,high=pc==0?w.Personal.parts[slot]:w.choice[slot],
             original=pc==0&&w.Personal.Original(slot),sticks=slot==3?(pc==0?w.Personal.sticks:w.RamCount):0,
-            faulty=pc==1&&w.Broken&&WorkshopFault(w)==slot};
+            faulty=pc==1&&w.Broken&&Workshop.FaultSlot(w.Fault)==slot&&(!w.Detective||w.Fault==FaultType.BlownVRM)};
         if(!ReceivePart(p))return false;
         if(pc==0)w.Personal.missing|=1<<slot;
         else {w.missing|=1<<slot;w.checkedForTransport=false;}
         (pc==0?w.Personal.disk:w.os).HardwareChanged();
         return true;
     }
-    static int WorkshopFault(Workshop w)=>w.breakdown switch {Breakdown.DeadPSU=>7,Breakdown.FaultyRAM=>3,Breakdown.FaultyGPU=>6,_=>5};
     public string InstallProblem(Workshop w,int pc){
         if(!IsLoose(Held)||pc<0||pc>1||Bench(w)!=pc)return "Нужен ПК на верстаке";
         var p=Part(Held);
@@ -206,6 +205,8 @@ internal sealed partial class Rig
         if(!obj){
             var prefab=Resources.Load<GameObject>("Models/"+(loose?"PC/":"Workshop/")+key);
             var model=UnityEngine.Object.Instantiate(prefab,room,false).transform;
+            Garage.NoCast(model);
+            if(!loose)Garage.Caster(model,key);
             if(loose){
                 var wrapper=new GameObject("Loose "+key).transform;
                 wrapper.SetParent(room,false);
@@ -241,6 +242,7 @@ internal sealed partial class Rig
             mesh.Box(0,.5f,0,1,1,1,0x263244);
             mesh.Bake("Body",proxy,Resources.Load<Material>("Models/Workshop/Steel"));
             var top=new GameObject("Label",typeof(MeshFilter),typeof(MeshRenderer));
+            top.GetComponent<Renderer>().shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
             top.GetComponent<MeshFilter>().sharedMesh=Resources.GetBuiltinResource<Mesh>("Quad.fbx");
             top.transform.SetParent(proxy,false);
             top.transform.localPosition=V.up*1.01f;
@@ -262,11 +264,15 @@ internal sealed partial class Rig
     public void RefreshDetails(V eye){
         if(detailCost>detailBudget&&(eye-detailEye).sqrMagnitude>2.25f)UpdateDetails();
     }
+    Comparison<Carryable> detailOrder;
+    int CompareDetail(Carryable a,Carryable b){
+        float Distance(Carryable item)=>item.item==detailLayout.Held?-1:(detailLayout.At(item.item).Position-detailEye).sqrMagnitude;
+        return Distance(a).CompareTo(Distance(b));
+    }
     void UpdateDetails(){
         if(detailCost<=detailBudget)return;
         detailEye=cam.transform.position;
-        float Distance(Carryable item)=>item.item==detailLayout.Held?-1:(detailLayout.At(item.item).Position-detailEye).sqrMagnitude;
-        details.Sort((a,b)=>Distance(a).CompareTo(Distance(b)));
+        details.Sort(detailOrder??=CompareDetail);
         int budget=detailBudget;
         foreach(var obj in details){
             bool hd=obj.triangles<=budget;
@@ -304,8 +310,9 @@ public partial class PCGame
             float row=y+117+i*44;
             bool fitted=owner.InstalledAt(pc,slot);
             Txt(Workshop.Parts[slot],R-370,row,215,44,17,fitted?white:muted,1);
-            Btn(fitted?"В руки":"Пусто",R-144,row,132,41,()=>{
+            Btn(fitted?pc==1?"Снять":"В руки":"Пусто",R-144,row,132,41,()=>{
                 if(!owner.Layout.Extract(owner,pc,slot))return;
+                vibration.Pulse(15);
                 fx.Play("item_pickup");Save();Go(Page.Room);
             },false,open&&fitted,18).name="Извлечь "+slot;
         }
@@ -327,7 +334,7 @@ public partial class PCGame
         var animation=rig.Insert();
         void Done(){
             if(h.Install(owner,pc)){
-                fx.Play("part_snap");vibration.Pulse(25);
+                fx.Play("part_snap");vibration.Pulse(15);
                 if(pc==0)game=owner.PersonalComputer();
             }
             busy=false;Changed();

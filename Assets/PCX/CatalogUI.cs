@@ -10,29 +10,33 @@ public partial class PCGame
         float tab=(ww-248)/7;
         var filter=Key("Совместимые с ПК",wx+ww-212,wy+136,212,34,()=>{
             compatibleOnly=!compatibleOnly;storeScroll=1;notice="";Draw();
-        },compatibleOnly?0x08655b:0xe6edf5,compatibleOnly?snow:pen,true,17,1,7);
+        },compatibleOnly?accent:paperCard,compatibleOnly?snow:pen,true,17,1,7);
         Icon(compatibleOnly?Symbol.Check:Symbol.Tune,8,7,20,compatibleOnly?snow:accent,filter.transform);
         for(int i=0;i<7;i++){
             int year=i==0?0:PartCatalog.Years[i-1];
             Key(year==0?"Все":year.ToString(),wx+i*(tab+5),wy+136,tab,34,()=>{
                 catalogFilter=year;storeScroll=1;notice="";Draw();
-            },year==catalogFilter?accent:0xe6edf5,year==catalogFilter?snow:pen,
+            },year==catalogFilter?accent:paperCard,year==catalogFilter?snow:pen,
                 home.sandbox||year<=home.CurrentYear,17,1,6).name="Год "+year;
         }
         var rows=home.ShopRows(storeSlot,catalogFilter,compatibleOnly);
+        var target=home.Layout.Bench(home)==1?home:home.PersonalComputer();
         OfficeList("Каталог",wx,wy+178,ww,216,rows.Length*72,()=>{
             for(int i=0;i<rows.Length;i++){
                 var part=rows[i];
                 float y=wy+178+i*72;
-                Box(wx,y,ww-20,68,i%2==0?0xeaf0f8:0xf2f6fb,1,8).name="SKU "+part.id;
-                PreviewImage(part.Icon,wx+5,y+1,66,host);
-                Txt(part.Title,wx+80,y,ww-290,32,21,pen,2);
-                Box(wx+80,y+35,61,26,0xd1e4fa,1,6);
+                Slab(wx+2,y+2,ww-22,66,paperCard,9).name="SKU "+part.id;
+                PreviewImage(part.Icon,wx+7,y+4,60,host);
+                Txt(part.Title,wx+80,y+3,ww-438,32,21,pen,2);
+                Slab(wx+80,y+35,61,26,paperTint,7);
+                bool fits=target.ConflictFor(part)=="";
+                Slab(wx+ww-348,y+7,136,26,fits?0xd4f6e8:0xffeac7,8);
+                Txt(fits?"Совместимо":"Конфликт",wx+ww-348,y+7,136,26,16,fits?okGreen:0x8c4808,1,A.MiddleCenter);
                 Txt(part.year.ToString(),wx+80,y+35,61,26,16,0x11497b,1,A.MiddleCenter);
                 Txt(Tags(part),wx+149,y+32,ww-352,32,17,secondary);
                 int price=home.sandbox?0:part.price;
                 bool chassis=storeSlot==9;
-                Key(home.sandbox&&chassis?"Выбрать":"Купить   "+Money(price),wx+ww-198,y+3,169,39,()=>OSChange(()=>{
+                Key(home.sandbox&&chassis?"Выбрать":"Купить   "+Money(price),wx+ww-198,y+6,169,36,()=>OSChange(()=>{
                     if(chassis&&home.sandbox){
                         if(home.step>5&&home.Selected(5).RadiatorSize>part.radiator){notice="Сначала снимите СЖО";return;}
                         home.caseId=part.id;notice=part.Title;return;
@@ -52,7 +56,7 @@ public partial class PCGame
         int next=home.NextYear;
         string[] unlocks={"","LGA1155 · DDR3 · SATA SSD","AM4 · DDR4 · M.2 · GTX 1080",
             "X570 · СЖО 240 · RTX 3080","AM5 · DDR5 · СЖО 360","LGA1851 · RTX 5090 · PCIe 5"};
-        Box(wx,y,ww,106,0xd8eafa,1,9);
+        Slab(wx,y,ww,106,paperTint,10);
         string status=home.sandbox?"Все 120 деталей доступны":next==0?"Все эпохи открыты":
             "Заказы "+Math.Min(home.EraJobs,6)+"/6   ·   "+(home.room>0?"Мастерская открыта":"Расширьте гараж");
         Txt(home.CurrentYear+"   /   "+status,wx+16,y+5,ww-290,36,19,pen,1);
@@ -63,8 +67,10 @@ public partial class PCGame
         Txt(home.job>=0&&!home.sandbox?"Завершите текущий заказ":detail,wx+16,y+58,ww-290,38,17,secondary);
         if(home.sandbox&&next==0)next=2008;
         if(next>0)Key("Перейти в "+next,wx+ww-266,y+25,248,54,()=>OSChange(()=>{
+            int before=home.AwardMask;
             if(home.sandbox)home.SetSandboxYear(next);
             else if(!home.AdvanceEra())return;
+            if(before!=home.AwardMask)vibration.Pulse(30);
             game.startYear=home.CurrentYear;
             catalogFilter=0;storeScroll=1;
             progress.Record(home);

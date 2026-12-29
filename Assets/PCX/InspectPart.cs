@@ -28,7 +28,7 @@ internal sealed partial class Rig
         float width=Mathf.Min(size.z*.89f,size.x*.74f);
         mark.localScale=new V(width,width,1);
         mark.localRotation=Quaternion.Euler(90,0,0);
-        mark.localPosition=new V(size.x*(slot==6?-.255f:-.09f),size.y+.00045f,size.z*.035f);
+        mark.localPosition=new V(size.x*(slot==6?-.255f:slot==0?-.3f:-.09f),size.y+.00045f,size.z*(slot==0?.21f:.035f));
     }
     public void Inspect(LoosePart part,Quaternion rotation){
         if(!backdrop){
@@ -74,7 +74,7 @@ public partial class PCGame
         var status=part.uncheckedPart?Txt("",W/2-300,Y+94,600,48,22,blue,1,TextAnchor.MiddleCenter):null;
         void InspectStatus(){
             if(!status)return;
-            status.text=turned<360?"Осмотр   "+Mathf.FloorToInt(turned)+"° / 360°":part.faulty?"Следы прогара  ·  Непригодна":"Проверено  ·  Дефектов нет";
+            status.text=turned<360?"Осмотр   "+Mathf.FloorToInt(turned)+"° / 360°":part.client?(part.faulty?"Следы прогара":"Видимых повреждений нет"):part.faulty?"Следы прогара  ·  Непригодна":"Проверено  ·  Дефектов нет";
             status.color=C(turned<360?blue:part.faulty?danger:good);
         }
         InspectStatus();

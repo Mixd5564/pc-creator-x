@@ -109,7 +109,7 @@ internal sealed partial class Rig
         slot=pending||w.action==AssemblyAction.Paste;
         if(w.Repair&&!w.Working){
             if(w.Hint)Point(0,RepairPoint(w.Suspect));
-            else if(w.Broken)Point(0,RepairPoint(w.repairIndex));
+            else if(w.Broken&&!w.Detective)Point(0,RepairPoint(w.repairIndex));
             UpdateLights();return;
         }
         void Point(int i,V p){
@@ -123,7 +123,10 @@ internal sealed partial class Rig
             int start=System.Array.IndexOf(Groups,w.fastenerPart);
             for(int i=0;i<w.ScrewCount;i++)
                 if((w.screwMask&(1<<i))==0)Point(i,Fastener(start+i)*.01f);
-        }else if(wiring)Point(0,Ports[2*w.wire+(w.portSelected?1:0)]*.01f);
+        }else if(wiring){
+            int port=2*w.wire+(w.portSelected?1:0);
+            Point(0,Ports[port]*.01f+(port==5?leads[2].localPosition*10:V.zero));
+        }
         else if(slot)Point(0,SlotPoint(w.localPC?upgradeSlot:w.Repair?2:w.Part));
         else if(w.Repair&&(w.action==AssemblyAction.Detach||w.action==AssemblyAction.Replace||
             w.action==AssemblyAction.UnlockRam||w.action==AssemblyAction.LockRam))
@@ -149,8 +152,8 @@ internal sealed partial class Rig
         }
         cam.transform.position+=cam.transform.up*(lower>upper?(lower+upper)*.5f:Mathf.Clamp(0,lower,upper));
     }
-    static V RepairPoint(int index)=>index switch {
-        0=>Slots[7],1=>new V(.15f,2.96f,.02f),2=>new V(.47f,2.96f,.02f),3=>Slots[6],_=>Slots[5]
+    V RepairPoint(int index)=>index switch {
+        0=>Slots[7],1=>new V(.15f,2.96f,.02f),2=>new V(.47f,2.96f,.02f),3=>Slots[6],5=>drivePoint,6=>Slots[0],_=>Slots[5]
     };
     void UpdateLights(){
         for(int i=0;i<targetCount;i++){
@@ -238,6 +241,7 @@ internal sealed partial class Rig
     void DriverAt(Transform screw){
         if(!driver){
             driver=Object.Instantiate(Resources.Load<GameObject>("Models/Workshop/driver"),room,false).transform;
+            Garage.NoCast(driver);
             driver.localScale=new V(8,14,8);
         }
         driver.gameObject.SetActive(true);

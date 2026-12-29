@@ -6,9 +6,9 @@ public sealed class Kitchen
 {
     public enum Target { None, Kettle, Mug, Oven }
     readonly Transform cup,plate,clock;
-    readonly Renderer diode,liner;
+    readonly Material diode,liner;
+    readonly GameObject[] hours=new GameObject[22];
     readonly ParticleSystem steam,aroma;
-    readonly MaterialPropertyBlock block=new();
     float boil,heat;
     public bool Boiling=>boil>0;
     public bool Heating=>heat>0;
@@ -20,8 +20,10 @@ public sealed class Kitchen
         cup=galley.Find("Coffee");
         cup.gameObject.SetActive(false);
         plate=galley.Find("Plate");
-        diode=galley.Find("KettleLED").GetComponent<Renderer>();
-        liner=galley.Find("OvenLight").GetComponent<Renderer>();
+        var pool=room.GetComponent<WorkshopMaterials>();
+        diode=pool.Bind(galley.Find("KettleLED").GetComponent<Renderer>(),0,"kettle");
+        liner=pool.Bind(galley.Find("OvenLight").GetComponent<Renderer>(),0,"oven");
+        InitClock(pool);
         steam=Vapor(galley,new V(-34.35f,3.18f,-22.55f),10);
         aroma=Vapor(cup,new V(-32.6f,1.63f,-25.74f),6);
         Lights();
@@ -52,28 +54,54 @@ public sealed class Kitchen
         r.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
         return ps;
     }
-    void Glow(Renderer r,Color color){
+    static void Glow(Material block,Color color){
         block.SetColor("_EmissionColor",color);
         block.SetColor("_BaseColor",color*.22f);
-        r.SetPropertyBlock(block);
     }
     void Lights(){
         Glow(diode,Boiling?new Color(5,.25f,.015f):Color.black);
         Glow(liner,Heating?new Color(1.77f,.68f,.096f):new Color(.013f,.017f,.022f));
     }
-    public void SetHour(int hour){
-        if(Hour==hour)return;
-        Hour=hour;
-        foreach(Transform digits in clock){
-            digits.gameObject.SetActive(digits.name=="Body"||digits.name=="Hour"+hour);
-            var r=digits.GetComponent<Renderer>();
-            var materials=r.sharedMaterials;
-            for(int i=0;i<materials.Length;i++)if(materials[i].name=="RGB"){
-                block.SetColor("_EmissionColor",new Color(.14f,1.8f,1.32f));
-                block.SetColor("_BaseColor",new Color(.08f,.8f,.55f));
-                r.SetPropertyBlock(block,i);
-            }
+    void InitClock(WorkshopMaterials pool){
+        var digits=pool.Get(Resources.Load<Material>("Models/PC/RGB"),"clock");
+        digits.SetColor("_EmissionColor",new Color(.14f,1.8f,1.32f));
+        digits.SetColor("_BaseColor",new Color(.08f,.8f,.55f));
+        foreach(Transform existing in clock){
+            var r=existing.GetComponent<Renderer>();
+            var slots=r.sharedMaterials;
+            for(int i=0;i<slots.Length;i++)if(slots[i].name=="RGB")slots[i]=digits;
+            r.sharedMaterials=slots;
+            if(existing.name=="Body")continue;
+            hours[int.Parse(existing.name.Substring(4))]=existing.gameObject;
+            existing.gameObject.SetActive(false);
         }
+        // Match the imported seven-segment face (millimetres, 38% scale, 10 world units/m).
+        // The minute pair and colon already belong to Body. Only build missing hour pairs.
+        int[] masks={63,6,91,79,102,109,125,7,127,111};
+        for(int h=9;h<=21;h++){
+            if(hours[h])continue;
+            var bars=new Metal();
+            void Digit(int x,int value){
+                void Bar(int bit,int dx,int y){
+                    if((masks[value]&(1<<bit))==0)return;
+                    bars.Box(x+dx,y,-34,dx==0?81:17,dx==0?16:62,1,0xffffff);
+                }
+                Bar(0,0,76);Bar(1,46,38);Bar(2,46,-38);Bar(3,0,-76);
+                Bar(4,-46,-38);Bar(5,-46,38);Bar(6,0,0);
+            }
+            Digit(-245,h/10);Digit(-101,h%10);
+            var pair=bars.Bake("Hour"+h,clock,digits);
+            pair.localScale=V.one*(.0038f/clock.lossyScale.x);
+            hours[h]=pair.gameObject;
+            hours[h].SetActive(false);
+        }
+    }
+    public void SetHour(int hour){
+        hour=Mathf.Clamp(hour,9,21);
+        if(Hour==hour)return;
+        if(hours[Hour])hours[Hour].SetActive(false);
+        Hour=hour;
+        hours[hour].SetActive(true);
     }
     public Target Aim(Ray ray){
         bool Hit(V p,V size)=>new Bounds(p,size).IntersectRay(ray,out float d)&&d<17;
@@ -119,6 +147,17 @@ public partial class Workshop
     public float ScrewSpeed=>energySeconds>0?1.3f:1;
     public float InstallSpeed=>energySeconds>0?1.25f:1;
     public int Hour=>9+Shift*3;
+    // The shift determines billing. HUD, wall clock and sky share the visual hour.
+    [SerializeField] float skyClock;
+    [SerializeField] int skyDay;
+    [SerializeField] bool clockSynced;
+    public float SkyHour=>clockSynced&&skyDay==day&&skyClock>=Hour&&skyClock<=21?skyClock:Hour;
+    public int DisplayHour=>Mathf.FloorToInt(SkyHour);
+    public void AdvanceSky(float dt){
+        skyClock=SkyHour;
+        skyDay=day;clockSynced=true;
+        skyClock=Mathf.Min(21,skyClock+dt/45);
+    }
     public int mailReadDay;
     public bool Unread=>job<0&&mailReadDay!=day;
 }
@@ -146,7 +185,7 @@ public partial class PCGame
             Destroy(banner.gameObject,deliveryUntil-Time.unscaledTime);
         }
         if(page!=Page.Room||(home??game).energySeconds<=0)return;
-        var buff=Tile(R-229,Y+17,159,60,ink,.95f);
+        var buff=Tile(R-229,Y+17,159,60,ink,.95f,DynamicHud());
         Icon(Symbol.Sun,13,16,28,warning,buff.transform);
         Txt("Бодрость",50,2,103,28,17,muted,1,TextAnchor.MiddleLeft,buff.transform);
         energyTimer=Txt("",50,26,103,31,21,warning,1,TextAnchor.MiddleLeft,buff.transform);
@@ -159,6 +198,6 @@ public partial class PCGame
         if(seconds==secondsShown)return;
         secondsShown=seconds;
         if(seconds==0)energyTimer.transform.parent.gameObject.SetActive(false);
-        else energyTimer.text=$"{seconds/60}:{seconds%60:00}";
+        else energyTimer.text=energyText[Mathf.Min(seconds,energyText.Length-1)];
     }
 }

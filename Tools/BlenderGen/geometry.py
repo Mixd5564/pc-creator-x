@@ -8,7 +8,7 @@ from mathutils import Vector
 OUT = Path(__file__).resolve().parents[2] / "Assets/PCX/Resources/Models/PC"
 OUT.mkdir(parents=True, exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
-MATS = {n: bpy.data.materials.new(n) for n in "Carbon Alloy PCB Copper RGB Glass Amber Steel Oak Mat Wall Floor LED Ink Paper ScreenBlue Peg Teal Compound Warm PrintGPU PrintMB PrintPSU PrintCASE Schematic Keys Linen Throw Ash Enamel Neon Ceiling Shade Sunset Sage Skin Nail Sleeve Landscape TaskBulb Cuff IHS Gold FlashLabel Powder Vent".split()}
+MATS = {n: bpy.data.materials.new(n) for n in "Carbon Alloy PCB Copper RGB Glass Amber Steel Oak Mat Wall Floor LED Ink Paper ScreenBlue Peg Teal Compound Warm PrintGPU PrintMB PrintPSU PrintCASE Schematic Keys Linen Throw Ash Enamel Neon Ceiling Shade Sunset Sage Skin Nail Sleeve Landscape TaskBulb Cuff IHS Gold FlashLabel Powder Vent Rubber Braid DriveLabel PSULabel".split()}
 counts = {}
 nodes = {}
 
@@ -33,7 +33,7 @@ def solid(mat, verts, faces, bevel=0):
     if bevel:
         edges = {e for v in vs for e in v.link_edges}
         result = bmesh.ops.bevel(bm, geom=vs+list(edges), offset=bevel*.001,
-                                  segments=3 if mat=='Linen' else 1, affect='EDGES')
+                                  segments=3 if mat=='Linen' else 2 if bevel>=2 and mat in ('Powder','Alloy','Oak','Enamel','Steel','Carbon','Ink') else 1, affect='EDGES')
         for f in result['faces']:
             f.material_index = list(MATS).index(mat)
 
@@ -99,7 +99,7 @@ def export(name,finish=None):
             mat = data.materials[face.material_index].name
             if mat=='Linen' or name=='hands_fp' or name=='mouse' and mat=='Steel':
                 face.use_smooth=True
-            tile = {'Vent':.16,'Powder':.21,'PCB':.12,'Carbon':.13,'Alloy':.10,'Peg':.16,'Mat':.24,
+            tile = {'Braid':.039,'Rubber':.04,'Vent':.16,'Powder':.21,'PCB':.12,'Carbon':.13,'Alloy':.10,'Peg':.16,'Mat':.256,
                     'Skin':.18,'Sleeve':.26,'Linen':.42,'Throw':.42,'Ash':.74,'Enamel':.45,'Oak':.8,'Floor':1.2}.get(mat,1)
             axis = max(range(3), key=lambda i: abs(face.normal[i]))
             print_face = mat.startswith('Print') and axis == 0 or mat in ('Schematic','Landscape') and axis == 1
@@ -111,7 +111,13 @@ def export(name,finish=None):
             for i in face.loop_indices:
                 x,y,z = data.vertices[data.loops[i].vertex_index].co + pivot
                 u,v = ((y,z),(x,z),(x,y))[axis]
-                if mat=='Skin':
+                if mat=='Glass' and label=='GlassPanel' and axis==1:
+                    uv.data[i].uv=(.5-x/.394,.5+(z-.232)/.393)
+                elif mat=='PSULabel' and axis==1:
+                    uv.data[i].uv=(.5-(x+.053)/.084,.5+(z-.034)/.047)
+                elif mat=='DriveLabel' and axis==1:
+                    uv.data[i].uv=(.5-(x+.235)/(.038 if name=='drive_hdd' else .0342),.5+(z-.015)/(.05016 if name=='drive_hdd' else .04026))
+                elif mat=='Skin':
                     uv.data[i].uv=(.5+(-x if label.startswith("Right") else x)/.24,.58+(z-.6*y)/.36)
                 elif mat=='IHS' and axis==1:
                     uv.data[i].uv=(.5-x/.052,.5+z/.052)
@@ -138,6 +144,8 @@ def export(name,finish=None):
         bpy.context.collection.objects.link(obj)
         obj.location = pivot
         if finish: finish(obj,label)
+    from occlusion import bake
+    bake(name)
     bpy.ops.export_scene.fbx(filepath=str(OUT/(name+'.fbx')), object_types={'MESH'},
         axis_forward='-Z', axis_up='Y', global_scale=1, apply_unit_scale=True,
         apply_scale_options='FBX_SCALE_ALL', bake_space_transform=True, bake_anim=False,
@@ -180,6 +188,13 @@ def chassis(fan, mobile=False, style="mesh"):
     for x in (() if mobile else (-182,-54,68)):
         for y in (126,260,395):
             round_part(K,(x,y,69),4,18,n=8)
+    if not mobile:
+        # Rounded rubber lips on the ATX and EPS returns in the tray.
+        for x,y,w,h in ((139,260,32,63),(-112,411,45,19)):
+            frame('Rubber',x,y,75,w,h,6,2)
+            frame('Ink',x,y,71,w-8,h-8,3,1)
+            for i in range(-2,3):
+                frame('Rubber',x+i*(w-10)/5,y,69,2,h-9,3,1)
     if style=='office':
         frame('Steel',218,232,0,26,410,174,3)
         for i in range(3):frame('Ink',232,378-32*i,0,4,26,157)
@@ -203,7 +218,7 @@ def chassis(fan, mobile=False, style="mesh"):
     for s in (-1,1):
         frame(C,218,232,s*91,20,416,10,2)
     # Exhaust on rear wall
-    fan((-188,343,-17),50,'x','_Rear',False)
+    fan((-188,326,-17),50,'x','_Rear',False)
     node('GlassPanel')
     frame('Steel' if style=='office' else 'Glass',0,232,-107,394,393,4,1)
     if style=='acrylic':

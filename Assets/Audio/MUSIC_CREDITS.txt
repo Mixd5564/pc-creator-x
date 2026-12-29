@@ -1,0 +1,23 @@
+PC CREATOR X  ·  v0.8.0 RC3
+All four tracks are used under CC0 1.0 Universal (Public Domain Dedication).
+https://creativecommons.org/publicdomain/zero/1.0/
+OpenGameArt release and direct source links follow each credit.
+Stereo 44.1 kHz Ogg Vorbis, level matched to about -15 LUFS. Both ends fade for 1.5 s.
+
+Menu  ·  radio_menu  ·  Cosmic Navigation — Synth-thetic  ·  2:57
+https://opengameart.org/content/cosmic-navigation
+https://opengameart.org/sites/default/files/cosmic_navigation.flac
+
+Lo-Fi Гараж  ·  radio_lofi  ·  First Snow — Holizna / HoliznaCC0  ·  2:54
+https://opengameart.org/content/lo-fi-and-chill-collection
+https://opengameart.org/sites/default/files/lo-fi_and_chill_lofi_collection.zip
+Lo-Fi And Chill (Lofi Collection)/01 HoliznaCC0 - First Snow.mp3.mp3
+
+Night Synthwave  ·  radio_synthwave  ·  Eyeless (Retrowave) — Never Sleep  ·  3:30
+https://opengameart.org/content/eyeless-retrowave
+https://opengameart.org/sites/default/files/eyeless.flac
+CC0 selected from the author's license options. Tail shortened to 209.96 s.
+
+Focus Tech  ·  radio_focus  ·  Steller Dreams — Synth-thetic  ·  2:34
+https://opengameart.org/content/steller-dreams
+https://opengameart.org/sites/default/files/steller_dreams.flac

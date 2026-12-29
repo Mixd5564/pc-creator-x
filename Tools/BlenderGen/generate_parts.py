@@ -37,7 +37,8 @@ def peripherals(g):
         for z in (-62,62):
             box('Ink',side*194,4+z*.04,z,32,8+z*.08,14,1)
     for text,x,z,w,d in keys():
-        vs=layer(x,18,z,w,d)+layer(x,28,z,w-2,d-2)+layer(x,29,z,w-4,d-4)
+        lift=abs(z)*.042
+        vs=layer(x,18,z,w,d)+layer(x,28+lift,z,w-2,d-2)+layer(x,30+lift,z,w-4,d-4)
         g.solid('Keys',vs,[(i,i//4*4+(i+1)%4,i//4*4+(i+1)%4+4,i+4) for i in range(8)]+[(8,9,10,11)])
     for i in range(3):
         box('RGB' if i==0 else 'Steel',152+i*24,21.6,62,11,1.3,3)
@@ -67,9 +68,9 @@ def peripherals(g):
             (41,34,1,15,12),(53,30,1,12,10),(58,23,1,12,6)]],profile)
         box('Alloy',-32,19,6+side*9,6,6,16,1.9)
     disc('Ink',(0,30,26),10,9,axis='x',n=20)
-    for i in range(10):
-        a=i*pi/10
-        box('Alloy',0,30+10*sin(a),26+10*cos(a),7,1.1,1.1)
+    for i in range(24):
+        a=i*pi/12
+        box('Rubber',0,30+10*sin(a),26+10*cos(a),7,1.7,1.7)
     g.export('mouse')
 
     for side in (-1,1):
@@ -104,6 +105,30 @@ def hd(g,part,pro=False):
     A,C,G,K='Alloy','Carbon','Gold','Copper'
     g.node('Body')
     if part=='mb':
+        # VRM chokes, MOSFETs, positive latches, plated mounting holes.
+        for i in range(7):
+            x=-55+i*15
+            b('Powder',x,78,-13,12,12,14,1.3)
+            b(A,x,78,-20,8,8,1)
+            b('Ink',x,90,-9,10,7,6,.6)
+            for s in (-1,1):
+                for j in range(3):b(A,x+3*(j-1),90+s*4,-8,1,2,1)
+        for x in (56,72,88,104):
+            for y in (-44,114):
+                b('Ink',x,y,-23,10,5,13,1)
+                b('Paper',x,y,-30,8,6,3,.8)
+        for y in (-96,-116,-136):
+            b('Ink',44,y,-14,12,10,16,1)
+            b('Paper',44,y,-23,9,7,3)
+        for x in (-124,0,124):
+            for y in (-136,134):
+                d(G,(x,y,-6.5),5,1,2.4,n=12)
+                d(A,(x,y,-8.5),3.7,3,n=12)
+                for w,h in ((4,1),(1,4)):b('Ink',x,y,-10,w,h,.4)
+        for i in range(22):
+            x=-118+i*7
+            b('Ink',x,-69,-7.3,4,3,2.6)
+            for y in (-71,-67):b(A,x,y,-7,3,1,2)
         for y in (-7,9,25,41,57,73,89):
             b(C,-84,y,-14,9,11,13,1)
             b(A,-84,y,-21,6,8,2)
@@ -271,8 +296,7 @@ def epochs(g, fan):
         if kind=='hdd':
             d(a,(x+18,y,z-15),26,3,21,n=32)
             d(c,(x+22,y,z-17),7,3,n=16)
-        b('Paper',x-24,y,z-17,w*.38,h*.66,1)
-        for i in range(8):b(c,x-40+i*4,y-8,z-18,2,12,1)
+        b('DriveLabel',x-24,y,z-t/2-2,w*.38,h*.66,1)
         for side in (-1,1):
             for j in (-1,1):d(a,(x+side*(w/2-6),y+j*(h/2-6),z-t/2-2),3,3,n=10)
         export('drive_'+kind)
@@ -280,12 +304,16 @@ def epochs(g, fan):
     for j in range(15):b(a,5+j*7,0,-9,4,21,11,1)
     b(c,54,0,-15,94,12,3,1)
     export('ssd_sink')
-    for kind,length,count,height in [('blower',212,1,29),('dual',254,2,34),('wide',287,2,44),('flagship',334,3,51)]:
+    for kind,length,count,height in [('blower',212,1,29),('dual',254,2,34),('wide',287,2,44),('flagship',334,3,47)]:
         mid=length/2-92
         b(p,0,0,-5,134,4,10)
-        b('Steel' if count==3 else a,mid,2,-66,length,5,116,2)
+        b(a,mid,2,-66,length,5,116,2)
         b(c,mid,-height/2,-65,length,height,110,4)
-        for j in range(52):b(a,-87+j*(length-10)/51,-height/2,-121,2,height-10,6)
+        for j in range(86):b(a,-87+j*(length-10)/85,-height/2,-121,1.5,height-10,6)
+        for s in (-1,1):
+            b('Powder',mid,-height+1,-65+s*55,length,12,7,2)
+            for j in range(count+1):
+                d(a,(-88+j*(length-8)/count,-height-5,-65+s*53),3,2,axis='y',n=10)
         b('Powder',mid,-height+2,-65,length,6,116,2)
         for j in range(count):
             fan((-92+length*(j+.5)/count,-height-5,-65),49,'y','_GPU'+str(j),False)
@@ -308,7 +336,7 @@ def epochs(g, fan):
     for j in range(6):
         for side in (-1,1):d(k,(-41+j*13,side*27,-61),3,109,n=10)
     for x in (-34,13):
-        for i in range(31):b(a,x,0,-21-i*3,32,93,1.8)
+        for i in range(41):b(a,x,0,-21-i*2.25,32,93,1.45)
         b('Powder',x,0,-113,36,95,4,1)
         fan((x+22,0,-66),46,'x','_Tower'+str(x),False)
     export('air_twin')
@@ -319,26 +347,30 @@ def epochs(g, fan):
         d('Ink',(0,0,-45),29,2,n=36)
         g.node('Radiator')
         b(c,64,133,-70,120*count+12,23,116,3)
-        for j in range(60):b(a,64+(j-29.5)*count*1.98,133,-128,2,19,3)
+        for j in range(96):b(a,64+(j-47.5)*count*1.24,133,-128,1.5,19,3)
         for j in range(count):
             x=64+(j-(count-1)/2)*120
+            g.node('Radiator')
             b('Powder',x,114,-70,117,15,115,3)
             b('RGB',x,115,-129,107,3,2)
+            g.node('Body')  # Fan housing is separate from the radiator for clearance checks.
             fan((x,101,-70),55,'y','_Rad'+str(j))
         for hose in range(2):
             g.node('Hose'+str(hose))
-            end=64+60*count-12
-            path=[Vector(v) for v in [(27,8-hose*15,-28),(118,-35-hose*23,-112),
-                                       (end+32,15,-97-hose*40),(end,123,-93-hose*20)]]
+            end=64+60*count+5
+            path=[Vector(v) for v in [(27,8-hose*15,-28),(76,-10-hose*21,-148+6*hose),
+                                       (end+14,-21-hose*12,-134+7*hose),(end,123,-93-hose*20)]]
             def curve(t):
                 return sum((path[i]*w for i,w in enumerate(((1-t)**3,3*t*(1-t)**2,3*t*t*(1-t),t**3))),Vector())
             rings=[]
-            for j in range(33):
-                t=j/32
+            for j in range(49):
+                t=j/48
                 axis=(curve(t+.001)-curve(t-.001)).normalized()
                 u=axis.cross(Vector((0,0,1))).normalized()
                 v=axis.cross(u)
                 rings.extend(curve(t)+6*(u*cos(i*pi/6)+v*sin(i*pi/6)) for i in range(12))
-            g.solid(c,rings,[(r+i,r+(i+1)%12,r+12+(i+1)%12,r+12+i) for r in range(0,384,12) for i in range(12)])
-            d(a,(end,119,-93-hose*20),8,12,axis='y')
+            g.solid('Braid',rings,[(r+i,r+(i+1)%12,r+12+(i+1)%12,r+12+i) for r in range(0,576,12) for i in range(12)])
+            for y,r in ((113,8),(118,9),(123,8)):
+                d(a if y!=118 else 'Rubber',(end,y,-93-hose*20),r,5,axis='y',n=16)
+            d(a,(32,8-hose*15,-28),7,11,axis='x',n=16)
         export('aio_'+str(120*count))

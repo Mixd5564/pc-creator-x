@@ -70,8 +70,8 @@ public static class PartIcons
                     foreach(var r in obj.GetComponentsInChildren<MeshRenderer>()){
                         var materials=r.sharedMaterials;
                         for(int i=0;i<materials.Length;i++){
-                            string mat=materials[i].name;
-                            if(mat=="Glass"||mat=="Copper"||mat=="Gold"||mat=="Ink")continue;
+                            string mat=materials[i].name.Split('_')[0];
+                            if(mat=="Glass"||mat=="Copper"||mat=="Gold"||mat=="Ink"||mat=="PSULabel"||mat=="DriveLabel")continue;
                             var properties=new MaterialPropertyBlock();
                             properties.SetColor("_BaseColor",mat=="Alloy"||mat=="IHS"?Color.Lerp(tint,Color.white,.58f):
                                 mat=="Carbon"?Color.Lerp(tint,Color.black,.72f):tint);
@@ -119,6 +119,7 @@ public static class PartIcons
                 importer.alphaIsTransparency=true;
                 importer.mipmapEnabled=false;
                 importer.wrapMode=TextureWrapMode.Clamp;
+                importer.anisoLevel=0;
                 importer.textureCompression=TextureImporterCompression.Uncompressed;
                 importer.SaveAndReimport();
                 Debug.Log("Rendered icon "+id);

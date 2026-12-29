@@ -16,10 +16,10 @@ def b(mat,x,y,z,w,h,d,bevel=0):
             pts=[(x+i*w/2,y+j*h/2,z-d/2) for i,j in [(-1,-1),(-1,1),(1,1),(1,-1)]]
         geo.solid(mat,pts,[(3,2,1,0)])
     else:
-        geo.box(mat,x,y,z,w,h,d,bevel if h==64 or w==710 or (bevel>=8 and min(w,h,d)>42) else 0)
+        geo.box(mat,x,y,z,w,h,d,min(bevel,min(w,h,d)*.38) if min(w,h,d)>=12 else 0)
 
 def disc(mat,center,r,depth,hole=0,axis='z',n=12):
-    geo.round_part(mat,center,r,depth,hole,axis,min(8,n))
+    geo.round_part(mat,center,r,depth,hole,axis,min(16 if r>=18 else 10,n))
 
 geo.OUT = geo.OUT.parent / 'Workshop'
 geo.OUT.mkdir(exist_ok=True)
@@ -49,6 +49,7 @@ for s in (-1,1):
             b(S,x,1680,z,29,133,32)
     for z in (-1380,-4640):
         b(S,s*3750,470,z,77,2660,84)
+node('Outer')
 # Industrial roller door and side rails on the east wall.
 b(C,3750,196,-2830,110,2112,2520)
 for j in range(18):
@@ -86,6 +87,7 @@ b('Alloy',-2840,206,315,66,201,56)
 b('Alloy',-2910,218,263,193,31,42)
 for y in (-566,-486,-406):
     b(C,-3170,y,344,669,38,18)
+node('Body')
 # Workshop wall and continuous light strip.
 b(T,0,550,445,4260,2330,23)
 b(C,0,1185,396,4300,92,76)
@@ -183,8 +185,9 @@ b(C,-785,-385,-3760,168,24,61)
 for i in range(6):
     b(A if i==0 else S,-846+23*i,-371,-3760,14,4,36)
 def mug(x,y,z,mat):
-    disc(mat,(x,y+51,z),45,101,33,'y')
-    disc(C,(x,y+90,z),34,4,axis='y')
+    geo.round_part(mat,(x,y+51,z),45,101,39,'y',24)
+    geo.round_part(mat,(x,y+101,z),46,4,38,'y',24)
+    disc(C,(x,y+90,z),39,4,axis='y',n=16)
     disc(mat,(x+48,y+52,z),32,15,21)
 mug(-1310,-396,-3840,E)
 # Brass reading lamp with a tapered linen diffuser.
@@ -391,14 +394,20 @@ for i in range(7):
     geo.box(A if i%2 else T,x,309,380,34,110,36,7)
     for y in (276,294,312,330):
         b(C,x,y,361,22,6,3)
-    b('Alloy',x,551,383,15,12,8)
+    disc('Alloy',(x,548,383),7,18,axis='y',n=10)
+    geo.box('Alloy',x,560,383,10,8,2,1)
+    for y in (263,348):disc(C,(x,y,380),19,6,axis='y',n=14)
     b(S,x,359,379,40,13,39)
 b(S,-365,375,392,470,21,30)
 # Parts bin and screws
 b(S,-405,38,313,220,64,140,8)
 b(C,-405,71,313,205,4,126)
 for i in range(8):
-    disc('Alloy',(-480+21*i,76,287+i%3*21),9,7,axis='y',n=6)
+    x,z=-480+21*i,287+i%3*21
+    disc('Alloy',(x,77,z),9,8,axis='y',n=10)
+    for w,d in ((12,2),(2,12)):b(C,x,81,z,w,1,d)
+for z in (247,379):geo.box(S,-405,82,z,217,23,6,2)
+for x in (-511,-299):geo.box(S,x,82,313,6,23,129,2)
 b(A,-405,38,241,98,25,6)
 node('AirCan',(577,239,308))
 disc(W,(607,108,308),39,204,axis='y',n=16)
@@ -422,7 +431,8 @@ b('Warm',352,65,-252,63,29,4)
 disc(C,(427,57,-260),25,20)
 b(W,427,69,-271,4,14,3)
 b(S,547,20,-158,95,28,164,5)
-for j in range(0,6,2):
+for j in range(5):b(C,323+j*13,65,-255,5,17,2)
+for j in range(6):
     disc('Alloy',(547,65,-198+14*j),32,7,26,n=10)
 disc(A,(547,66,-236),19,110,n=10)
 disc(S,(547,66,-135),9,104,n=8)
@@ -464,9 +474,14 @@ b(C,0,-6,-2.7,7,3,.6)
 export('usb_drive')
 
 table(1330)
+# Cable feed-throughs at the back edge of each terminal.
+for x in (-539,539):
+    geo.round_part('Rubber',(x,5,392),34,10,23,'y',24)
+    geo.round_part(C,(x,3,392),23,6,axis='y',n=20)
+    geo.box(S,x,7,392,44,5,18,1)
 b(C,-460,-453,30,300,680,600,6)
 for i in range(3):
-    b(S,-460,-225-210*i,-282,288,198,26)
+    b(S,-460,-225-210*i,-282,288,198,26,4)
     b(C,-460,-170-210*i,-303,182,21,16)
 export('desk_terminal')
 
@@ -532,6 +547,46 @@ for i in range(3):
     b('Carbon',79+i*9,200,2,7,10,68)
 export('tower')
 
+# Garage LOD1 uses the same mounts and silhouettes, without internal fasteners or fins.
+geo.OUT = geo.OUT.parent / 'LOD'
+geo.OUT.mkdir(exist_ok=True)
+for style in ('office','acrylic','panorama','mid'):
+    geo.chassis(walk_fan,True,'mesh' if style=='mid' else style)
+    export('lod_case_'+style)
+for kind,length,count,height in [('base',260,2,35),('pro',302,3,44),('blower',212,1,29),
+                                  ('dual',254,2,34),('wide',287,2,44),('flagship',334,3,47)]:
+    mid=length/2-92
+    b('Alloy',mid,2,-66,length,5,116)
+    b('Carbon',mid,-height/2,-65,length,height,110)
+    b('RGB' if height>40 else S,mid,-height+3,-122,length-12,5,4)
+    for j in range(count):
+        walk_fan((-92+length*(j+.5)/count,-height-5,-65),46,'y','',False)
+    export('lod_gpu_'+kind)
+for kind in ('air_box','air_twin','cooler_base','cooler_pro'):
+    twin=kind in ('air_twin','cooler_pro')
+    b('Alloy',0,0,-42,111,113,80)
+    if twin:b('Carbon',-63,0,-42,15,113,80)
+    walk_fan((0,0,-89),51,'z','',twin)
+    export('lod_'+kind)
+for count in (2,3):
+    disc('Powder',(0,0,-24),35,38)
+    disc('RGB',(0,0,-44),33,3,29)
+    b('Carbon',64,133,-70,120*count+12,23,116)
+    for j in range(count):
+        walk_fan((64+(j-(count-1)/2)*120,111,-70),52,'y','')
+    export('lod_aio_'+str(count*120))
+for kind,w,h,t in [('hdd',100,76,26),('sata',90,61,9)]:
+    b('Powder',259,15,-55,108,h,8)
+    b('Alloy',259,15,-77,w,h,t)
+    b('DriveLabel',235,15,-78-t/2,w*.38,h*.66,1)
+    export('lod_drive_'+kind)
+for kind in ('m2','sink'):
+    b('PCB',54,0,-2,108,23,4)
+    b('FlashLabel' if kind=='m2' else 'Carbon',54,0,-6,94,19,4)
+    export('lod_ssd_'+kind)
+geo.OUT = geo.OUT.parent / 'Workshop'
+
+
 geo.box('Paper',0,61,0,167,122,120,4)
 export('part_box')
 
@@ -561,7 +616,7 @@ export('shelf_parts')
 from generate_parts import keys
 geo.box(S,0,10,0,460,20,152,5)
 for text,x,z,w,d in keys():
-    geo.box(C,x,23,z,w,8,d)
+    geo.box('Keys',x,24+z*.035,z,w,11,d,1.3)
 export('office_keyboard')
 for y,w,d in ((7,64,104),(16,69,107),(24,63,94),(31,51,67)):
     geo.box(S,0,y,-5,w,13,d,6)
@@ -575,3 +630,5 @@ total+=2*geo.counts['light_switch']+15*geo.counts['part_box']+60+560+230
 peak=total+max(geo.counts[k]+(96 if k=='tower' else 0) for k in ('tower','keyboard','mouse','monitor'))+12000
 print('WORKSHOP TOTAL',total,'PEAK',peak)
 assert peak<=100000
+from occlusion import bake_floor
+bake_floor()

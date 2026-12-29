@@ -12,6 +12,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Alloy_gpu_dual
+    second: {fileID: 2100000, guid: dc673aee1a1ce4043b50d697dcc0a67c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Carbon
     second: {fileID: 2100000, guid: 281fd914cb308824898f5d9ef8388b3f, type: 2}
   - first:

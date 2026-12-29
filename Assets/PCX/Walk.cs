@@ -77,6 +77,7 @@ public partial class PCGame
             if(keyboard.dKey.isPressed||keyboard.rightArrowKey.isPressed)axes.x+=1;
         }
         MovePlayer(axes,Mathf.Min(.075f,dt));
+        rig.roomLight.Zone(true,eye);
         rig.RefreshDetails(eye);
         cam.transform.SetPositionAndRotation(eye+Vector3.up*(Mathf.Sin(stride*2)*velocity.magnitude*.063f),Quaternion.Euler(pitch,yaw,0));
         if(page!=Page.Room)return;
@@ -86,7 +87,6 @@ public partial class PCGame
         objective.position=goal+new Vector3(0,6.3f+.18f*Mathf.Sin(Time.unscaledTime*2.7f),0);
         objective.rotation=cam.transform.rotation;
         hintTime=Mathf.Max(0,hintTime-dt);
-        swipeHint.alpha=game.Layout.Carrying||aimed>=0?0:Mathf.Clamp01(hintTime/.35f);
         int target=-1;
         float best=1.5f;
         for(int i=0;i<3;i++){
@@ -99,20 +99,20 @@ public partial class PCGame
             }
         }
         if(game.Layout.Carrying)target=-1;
+        rig.Highlight(target,dt);
+        closest=target;
+        rig.UpdateRelease(dt);
+        string deskAction=Aim(dt);
         for(int i=0;i<3;i++){
             if(!signs[i])continue;
-            signs[i].gameObject.SetActive(target==i);
-            if(i==target){
+            bool show=i==target&&aimed<0;
+            signs[i].gameObject.SetActive(show);
+            if(show){
                 var pos=cam.WorldToScreenPoint(Garage.Stations[i]+Vector3.up*4.4f);
                 signs[i].anchoredPosition=new Vector2(Mathf.Clamp(pos.x/S-105,L+330,R-454),-Mathf.Clamp(H-pos.y/S-26,Y+164,Y+258));
             }
         }
-        rig.Highlight(target,dt);
-        closest=target;
-        rig.UpdateRelease(dt);
-        Aim(dt);
         if(deskLeads)deskLeads.gameObject.SetActive(aimed==(int)Item.PersonalPC);
-        if(aimed>=0&&target>=0&&signs[target])signs[target].gameObject.SetActive(false);
         bool focused=target==Garage.Goal(game)||aimed>=0&&game.Layout.At((Item)aimed).Table==Garage.Goal(game);
         float desired=focused?0:.48f;
         markerScale=dt==0?desired:Mathf.MoveTowards(markerScale,desired,dt*2.6f);
@@ -123,12 +123,12 @@ public partial class PCGame
             button.Animate(dt);
             if(!game.Layout.Carrying&&aimed<0&&button.Aimed(ray))aimedSwitch=button;
         }
-        if(aimedSwitch){
-            use.gameObject.SetActive(true);
-            actionLabel.text=aimedSwitch.Caption;
-            swipeHint.alpha=0;
-        }
-        LivingAim(ray);
+        string livingAction=LivingAim(ray);
+        string action=aimedSwitch?aimedSwitch.Caption:livingAction??deskAction;
+        use.gameObject.SetActive(action!=null);
+        if(action!=null)actionLabel.text=action;
+        placementNote.transform.parent.gameObject.SetActive(game.Layout.Carrying||aimed>=0||atTV);
+        swipeHint.alpha=game.Layout.Carrying||aimed>=0||aimedSwitch||livingAction!=null?0:Mathf.Clamp01(hintTime/.35f);
         Symbol glyph=aimedSwitch?Symbol.Sun:atTV?Symbol.Screen:atCouch?Symbol.Day:
             appliance!=Kitchen.Target.None?Symbol.Power:aimed>=0?Symbol.Cube:closest==1?Symbol.Tools:Symbol.Board;
         if(!use.gameObject.activeSelf)actionFade.alpha=0;
@@ -157,7 +157,10 @@ public partial class PCGame
         }else if(pc==1)Go(Page.Bench);
     }
     void OnApplicationFocus(bool focus){
-        if(focus||rig==null)return;
+        unfocused=!focus;
+        if(rig==null)return;
+        SyncLifecycle();
+        if(focus)return;
         movement=velocity=Vector2.zero;applying=false;
         if(assemblyTouch)assemblyTouch.Release();
         if(stick)stick.Release();
@@ -170,24 +173,28 @@ public partial class PCGame
         look.onDelta=RotateView;
         look.onTap=_=>{if(aimedSwitch)UseTarget();};
         float top=Y+17;
-        ActionIcon("Пауза",Symbol.Pause,L,top,60,()=>Go(Page.Pause));
-        var title=Tile(L+70,top,226,60,ink,.94f);
+        Tone(Panel(L-9,top-8,R-L+18,76,dark),dark,-1,16,6,false,.95f);
+        Panel(L+300,top+9,1,42,muted,.34f);
+        Tone((Image)ActionIcon("Пауза",Symbol.Pause,L,top,60,()=>Go(Page.Pause)).targetGraphic,raised);
+        var title=Panel(L+70,top,226,60,ink,0,DynamicHud());
         Icon(Symbol.House,14,15,30,accentText,title.transform);
         Txt(game.sandbox?"Песочница":Workshop.Rooms[game.room],53,2,168,30,20,white,1,A.MiddleLeft,title.transform);
-        Txt(game.Calendar+"  ·  "+game.WorkTime,53,30,170,26,16,muted,1,A.MiddleLeft,title.transform);
+        Txt(game.Calendar+"  ·",53,30,103,26,16,muted,1,A.MiddleLeft,title.transform);
+        clockHud=Txt(game.WorkTime,157,30,64,26,16,muted,1,A.MiddleLeft,title.transform);
         bool energy=game.energySeconds>0;
         float right=R-70-(energy?169:0);
         if(!game.sandbox){
             right-=154;
-            var funds=Tile(right,top,144,60,ink,.95f);
-            Icon(Symbol.Wallet,12,17,26,good,funds.transform);
-            Txt(Money(game.balance),42,0,89,60,22,game.balance<0?danger:good,1,A.MiddleRight,funds.transform);
+            var funds=Pill(right,top+4,144,52,good,.16f);
+            Icon(Symbol.Wallet,12,13,26,good,funds.transform);
+            Txt(Money(game.balance),42,0,89,52,22,game.balance<0?danger:good,1,A.MiddleRight,funds.transform);
         }
-        ActionIcon("Радио",radio&&sound?Symbol.Sound:Symbol.Mute,R-60,top,60,()=>{
+        var radioKey=ActionIcon("Радио",radio&&sound?Symbol.Sound:Symbol.Mute,R-60,top,60,()=>{
             radio=!radio;Save();Draw();
         },radio&&sound,sound);
+        if(radio&&sound)BlueFace(radioKey);else Tone((Image)radioKey.targetGraphic,mid);
         float start=L+306,width=right-start-10;
-        var goal=Tile(start,top,width,60,ink,.95f);
+        var goal=Panel(start,top,width,60,ink,0);
         Icon(Symbol.Target,14,14,28,accentText,goal.transform);
         string goalText=!game.Layout.Carrying&&game.Catalog&&!game.sandbox&&game.CanAdvance?
             "Моя мастерская  ·  Доступен "+game.NextYear+" год":Garage.Objective(game);
@@ -214,7 +221,7 @@ public partial class PCGame
             if(game.Layout.Carrying)continue;
             var mark=Tile(0,0,210,52,ink,.91f);
             mark.name="Зона "+i;
-            CardSkin(mark.GetComponent<Image>(),.96f);
+            Tone(mark,dark,-1,13,4,false,.94f);
             Icon(i==0?Symbol.Board:i==1?Symbol.Chip:Symbol.Wallet,15,12,28,accentText,mark.transform);
             Txt(Garage.Names[i],54,0,145,52,21,white,1,A.MiddleLeft,mark.transform);
             Circle(99,60,12,blue,1,mark.transform);
@@ -223,14 +230,15 @@ public partial class PCGame
         Circle(W/2-6,H/2-6,12,0x040608,.62f);
         Circle(W/2-3.5f,H/2-3.5f,7,0xffffff);
         float cx=L+126,cy=Y+575;
-        var pad=Circle(cx-110,cy-110,220,ink,.48f);
-        Circle(cx-104,cy-104,208,white,.16f);
-        Circle(cx-100,cy-100,200,ink,.55f);
+        Circle(cx-108,cy-108,216,ink,.46f);
+        Circle(cx-103,cy-103,206,white,.23f);
+        Circle(cx-101,cy-101,202,ink,.73f);
         for(int i=0;i<4;i++){
             float a=i*Mathf.PI/2;
             Circle(cx+Mathf.Cos(a)*84-4,cy+Mathf.Sin(a)*84-4,8,white,.7f);
         }
-        knob=Circle(cx-45,cy-45,90,blue,.92f).rectTransform;
+        knob=Circle(cx-45,cy-45,90,blue,.87f).rectTransform;
+        Circle(4,4,82,electric,.90f,knob);
         var touch=Panel(cx-131,cy-131,262,262,ink,0);
         touch.raycastTarget=true;stick=touch.gameObject.AddComponent<TouchArea>();
         stick.onPosition=pos=>{
@@ -242,6 +250,7 @@ public partial class PCGame
         aimed=-2;
         aimedSwitch=null;
         use=Btn("",(L+R)/2-272,Y+603,316,84,UseTarget);
+        Tone((Image)use.targetGraphic,mid,-1,17,6);
         actionFade=use.gameObject.AddComponent<CanvasGroup>();
         use.name="Использовать";
         actionGlyph=Icon(Symbol.Target,16,24,36,blue,use.transform);
@@ -250,20 +259,27 @@ public partial class PCGame
         actionLabel.resizeTextMinSize=15;
         actionLabel.resizeTextMaxSize=23;
         CarryHud();
-        var hint=Tile(R-280,Y+613,280,69,ink,.78f);
+        var hint=Tone(Panel(R-280,Y+613,280,69,0),dark,-1,16,0,false,.9f);
         swipeHint=hint.gameObject.AddComponent<CanvasGroup>();hintTime=5;
         Icon(Symbol.Arrows,17,19,30,white,hint.transform);
         Txt("Проведите для обзора",60,0,212,69,19,white,1,A.MiddleLeft,hint.transform);
         LivingHud();
     }
     void Pause(){
-        Panel(0,0,W,H,ink,.7f);
-        float x=W/2-230;
-        Tile(x-38,Y+87,536,546,dark);
+        Panel(0,0,W,H,0x040812,.74f);
+        float x=(L+R)/2-230;
+        Slab(x-38,Y+96,536,528,dark,23);
         Txt("Пауза",x,Y+116,460,74,44,white,2,A.MiddleCenter);
-        Btn("Продолжить",x,Y+220,460,84,()=>Go(Page.Room),true);
-        Btn("Настройки",x,Y+318,460,80,()=>OpenSettings(Page.Pause));
-        Btn("Главное меню",x,Y+412,460,80,()=>Go(Page.Menu));
+        void Choice(string name,Symbol shape,int index,System.Action run){
+            var b=Btn("",x,Y+211+index*98,460,82,run);
+            b.name=name;
+            if(index==0)BlueFace(b,16);else Tone((Image)b.targetGraphic,raised,-1,16);
+            Icon(shape,24,24,34,index==0?snow:blue,b.transform);
+            Txt(name,80,0,358,82,24,index==0?snow:white,1,A.MiddleLeft,b.transform);
+        }
+        Choice("Продолжить",Symbol.Play,0,()=>Go(Page.Room));
+        Choice("Настройки",Symbol.Tools,1,()=>OpenSettings(Page.Pause));
+        Choice("Главное меню",Symbol.House,2,()=>BeginLoad(LoadTarget.Menu));
         Txt("Прогресс сохранён на устройстве",x,Y+528,460,55,20,muted,1,A.MiddleCenter);
     }
 }

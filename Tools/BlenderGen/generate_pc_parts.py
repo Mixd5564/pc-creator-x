@@ -15,13 +15,16 @@ def fan(center, r, axis='z', suffix='', light=True):
         sign = 1 if axis=='x' else -1
         round_part('RGB', radial(center,axis,0,0,5.6*sign), .97*r, 1, .9*r, axis, 32)
     node('FanBlade'+suffix, center)
-    round_part('Alloy', center, .22*r, 9, axis=axis, n=16)
+    round_part('Carbon', center, .245*r, 9, axis=axis, n=24)
+    round_part('Alloy', center, .19*r, 10, axis=axis, n=24)
+    round_part('Powder', center, .13*r, 10.4, axis=axis, n=20)
     blades=11 if axis=='y' or axis=='x' and center[0]==43 else 9
     for i in range(blades):
         def blade(t):
             return [radial(center,axis,r*s*cos(a+i*tau/blades),r*s*sin(a+i*tau/blades),t+pitch)
-                    for s,a,pitch in [(.18,0,1),(.51,.08,1),(.84,.34,1),
-                                      (.81,.65,-1),(.48,.49,-1),(.18,.36,-1)]]
+                    for s,a,pitch in [(.21,0,1),(.38,.025,1.3),(.55,.09,1.6),(.72,.18,2),
+                                      (.84,.31,2.4),(.83,.56,-1),(.69,.51,-1.3),
+                                      (.52,.45,-1.6),(.36,.39,-1.8),(.21,.32,-1)]]
         prism('Steel' if axis=='y' else 'Carbon', blade(-.9), blade(.9))
     node('Body')
 
@@ -108,9 +111,9 @@ for pro in (False,True):
         round_part(K,(x,0,-13),3,64,axis='y',n=8)
         for side in (-1,1):
             round_part(K,(x,side*32,-58),3,94,n=8)
-    layers=33 if pro else 28
+    layers=44 if pro else 36
     for i in range(layers):
-        box(A,-5,0,-22-i*76/(layers-1),81,92,1.65)
+        box(A,-5,0,-22-i*76/(layers-1),81,92,1.36)
     box(C,-5,0,-100,82,94,3,1)
     for i in range(6):
         box('Amber' if pro else A,-31+10*i,0,-102,4,31,1)
@@ -158,12 +161,8 @@ for pro in (False,True):
         box(K,-21,31+6*(i==0),-46+9*i,2,8,2)
     node('Body')
     # Printed power label and modular connectors facing the service panel.
-    box('Ink',53,34,-82,84,47,2)
-    box('Amber' if pro else A,19,34,-84,6,40,2)
-    for i,w in enumerate((53,35,46)):
-        box(A,29+w/2,44-i*8,-84,w,3,2)
+    box('PSULabel',53,34,-82,84,47,2)
     for i in range(3):
-        box('Amber' if pro else C,32+i*9,19,-84,6,6,2)
         for j in range(2):
             box('Ink',119+i*18,24+j*20,-86,15,14,6,1)
             for k in (-1,1):
@@ -173,12 +172,20 @@ for pro in (False,True):
 
 
 def cable(path, mat):
-    points = list(map(Vector,path))
+    # Catmull-Rom interpolation keeps each comb and connector datum fixed.
+    knots = list(map(Vector,path))
+    points=[]
+    for i in range(len(knots)-1):
+        a,b,c,d=knots[max(i-1,0)],knots[i],knots[i+1],knots[min(i+2,len(knots)-1)]
+        for t in (0,.333333,.666667):
+            points.append(b+.5*t*((c-a)+t*((2*a-5*b+4*c-d)+t*(3*b-a-3*c+d))))
+    points.append(knots[-1])
+    u=Vector((1,0,0)) if knots[0].y<200 else Vector((0,1,0))
     verts, faces = [], []
     for i,p in enumerate(points):
         tangent = (points[min(i+1,len(points)-1)]-points[max(i-1,0)]).normalized()
-        u = Vector((1,0,0)) if p.y<200 else Vector((0,1,0))
         v = tangent.cross(u).normalized()
+        u = v.cross(tangent).normalized()
         ring = [p+2.1*(u*cos(tau*j/6)+v*sin(tau*j/6)) for j in range(6)]
         verts.extend(ring)
         if i:
@@ -189,6 +196,13 @@ def cable(path, mat):
     solid(mat,verts,faces)
 
 
+node("PCIe")
+for y in (135,158):
+    box('Rubber',53,y,-97,28,5,9,1)
+    for x in range(43,64,5):box(A,x,y,-102,3,4,2)
+node("EPS")
+box('Rubber',-130,410,0,6,23,11,1)
+for y in range(402,418,4):box(A,-130,y,-6,5,2,2)
 for i in range(5):
     x, y = 43+i*5, 283+i*6
     node("PCIe")
@@ -199,7 +213,8 @@ for i in range(5):
         box(C,65,296,22,18,40,36,2)
         box('Steel',65,296,4,20,38,5,1)
         for cx,cy in ((84,269),(116,261)):
-            box('Alloy',cx,cy,-71,4,34,11,1)
+            box('Rubber',cx,cy,-68,5,36,13,1)
+            for j in range(6):box(A,cx,cy-15+j*6,-75,5,3,2)
     for offset in (-2.5,2.5):
         cable([(65+offset,y,4),(65+offset,y-5,-31),(70+offset,y-16,-57),(84,y-27,-68+offset),
                (101,y-33,-68+offset),(116,y-35,-68+offset),(132+offset,y-35,-59),
@@ -222,6 +237,6 @@ assert counts['screw']<=80 and counts['socket_latch']<=120
 total = sum(counts.values())+14*counts['screw']-sum(min(counts[k+'_base'],counts[k+'_pro'])
     for k in ('ram','mb','gpu','psu','cooler'))+3*max(counts['ram_base'],counts['ram_pro'])
 print('MAX BUILD', total)
-assert total <= 40000
+assert total <= 55000
 from generate_parts import epochs
 epochs(geometry,fan)

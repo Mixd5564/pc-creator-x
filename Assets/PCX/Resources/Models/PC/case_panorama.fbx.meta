@@ -37,8 +37,18 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Powder_case_panorama
+    second: {fileID: 2100000, guid: 23563f4b8dcc69b4285832a75d4395a8, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: RGB
     second: {fileID: 2100000, guid: 2fc7f7858a4de2a4c9226306b2fbaa71, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Rubber
+    second: {fileID: 2100000, guid: 30f7a43611f92aa4fa6ca8a4aec4a36a, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0

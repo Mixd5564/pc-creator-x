@@ -12,6 +12,7 @@ public sealed class LivingProps:MonoBehaviour
     public string Caption=>On?channels[Channel]:"Выкл";
     Renderer screen,led;
     int slot;
+    Material panel,indicator;
     public Kitchen kitchen{get;private set;}
     public void Connect(bool load){
         kitchen=new Kitchen(transform.parent);
@@ -20,6 +21,9 @@ public sealed class LivingProps:MonoBehaviour
             var mats=r.sharedMaterials;
             for(int i=0;i<mats.Length;i++)if(mats[i].name=="Sunset"){screen=r;slot=i;}
         }
+        var pool=transform.parent.GetComponent<WorkshopMaterials>();
+        panel=pool.Bind(screen,slot,"television");
+        indicator=pool.Bind(led,0,"standby");
         On=load&&PlayerPrefs.GetInt(PowerKey)==1;
         Channel=load?Mathf.Clamp(PlayerPrefs.GetInt(ChannelKey),0,images.Length-1):0;
         Apply(false);
@@ -31,24 +35,19 @@ public sealed class LivingProps:MonoBehaviour
         Apply(save);
     }
     void Apply(bool save){
-        var block=new MaterialPropertyBlock();
         if(On){
             var image=Resources.Load<Texture2D>("Textures/TV/"+images[Channel]);
-            block.SetTexture("_BaseMap",image);
-            block.SetTexture("_EmissionMap",image);
+            panel.SetTexture("_BaseMap",image);
+            panel.SetTexture("_EmissionMap",image);
         }
-        block.SetColor("_BaseColor",On?Color.gray:Color.black);
-        block.SetColor("_EmissionColor",On?Color.white*1.65f:Color.black);
-        screen.SetPropertyBlock(block,slot);
-        block.Clear();
+        panel.SetColor("_BaseColor",On?Color.gray:Color.black);
+        panel.SetColor("_EmissionColor",On?Color.white*1.65f:Color.black);
         Color light=On?new Color(.05f,1,.2f):new Color(1,.26f,.015f);
-        block.SetColor("_BaseColor",light);
-        block.SetColor("_EmissionColor",light*3);
-        led.SetPropertyBlock(block,0);
+        indicator.SetColor("_BaseColor",light);
+        indicator.SetColor("_EmissionColor",light*3);
         if(!save)return;
         PlayerPrefs.SetInt(PowerKey,On?1:0);
         PlayerPrefs.SetInt(ChannelKey,Channel);
-        PlayerPrefs.Save();
     }
     public bool AtScreen(Ray ray)=>ray.origin.z<transform.position.z-.35f&&
         new Bounds(transform.position+new Vector3(0,4.1f,-.35f),new Vector3(12,7,.35f)).IntersectRay(ray,out float d)&&d<24;
@@ -60,7 +59,7 @@ public partial class PCGame
 {
     bool atTV,atCouch,confirmRest;
     Button channel;
-    void LivingAim(Ray ray){
+    string LivingAim(Ray ray){
         bool available=!game.Layout.Carrying&&!aimedSwitch&&aimed<0;
         atTV=available&&rig.living.AtScreen(ray);
         bool sofa=available&&!atTV&&rig.living.AtCouch(ray);
@@ -72,23 +71,15 @@ public partial class PCGame
         appliance=available?rig.living.kitchen.Aim(ray):Kitchen.Target.None;
         channel.gameObject.SetActive(atTV&&rig.living.On);
         if(appliance!=Kitchen.Target.None){
-            swipeHint.alpha=0;
-            use.gameObject.SetActive(true);
-            actionLabel.text=appliance switch {
+            return appliance switch {
                 Kitchen.Target.Kettle=>rig.living.kitchen.Boiling?"Вода закипает…":"Вскипятить воду",
                 Kitchen.Target.Oven=>rig.living.kitchen.Heating?"Разогрев…":"Разогреть",
                 _=>"Выпить кофе"
             };
-            return;
         }
-        if(!atTV&&!atCouch)return;
-        swipeHint.alpha=0;
-        use.gameObject.SetActive(true);
-        actionLabel.text=atCouch?"Отдохнуть (новый день)":rig.living.On?"Выключить":"Включить";
-        if(atTV){
-            placementNote.transform.parent.gameObject.SetActive(true);
-            placementNote.text=rig.living.Caption;
-        }
+        if(!atTV&&!atCouch)return null;
+        if(atTV)placementNote.text=rig.living.Caption;
+        return atCouch?"Отдохнуть (новый день)":rig.living.On?"Выключить":"Включить";
     }
     bool UseLiving(){
         if(appliance!=Kitchen.Target.None){
@@ -100,16 +91,16 @@ public partial class PCGame
             velocity=Vector2.zero;
             Draw();
         }else if(atTV){
-            rig.living.Power(!Application.isBatchMode);
+            rig.living.Power(!Application.isBatchMode);Save();
             fx.Play("light_switch");
-            LivingAim(new Ray(eye,cam.transform.forward));
+            actionLabel.text=LivingAim(new Ray(eye,cam.transform.forward));
         }else return false;
         return true;
     }
     void LivingHud(){
         atCouch=false;
         channel=Btn("Канал",(L+R)/2+56,Y+603,205,84,()=>{
-            rig.living.Next(!Application.isBatchMode);
+            rig.living.Next(!Application.isBatchMode);Save();
             placementNote.text=rig.living.Caption;
             fx.Play("ui_tab");
         },true);

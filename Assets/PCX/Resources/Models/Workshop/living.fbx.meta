@@ -22,6 +22,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Ash_living
+    second: {fileID: 2100000, guid: 80bc1e62bd8d1df41b77491c1f03017a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Copper
     second: {fileID: 2100000, guid: 6973d0adca68f6d45b43219c801cc3c3, type: 2}
   - first:
@@ -49,6 +54,16 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: Linen
     second: {fileID: 2100000, guid: 6b0e5d7c13672e940998846519b7c76f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Linen_living_rug
+    second: {fileID: 2100000, guid: b7a9c01ba2a170d4884b41dc68e15857, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Linen_living_seat
+    second: {fileID: 2100000, guid: c00c59edef4f93944b0f2594d7ca7ce7, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
@@ -121,7 +136,7 @@ ModelImporter:
     extraExposedTransformPaths: []
     extraUserProperties: []
     clipAnimations: []
-    isReadable: 0
+    isReadable: 1
   meshes:
     lODScreenPercentages: []
     globalScale: 1

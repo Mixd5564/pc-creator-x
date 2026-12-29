@@ -18,6 +18,7 @@ public partial class Workshop
     public bool AdvanceEra(){
         if(!CanAdvance||sandbox)return false;
         startYear=NextYear;
+        if(startYear==2026)Award(5);
         eraStart=done;
         mailReadDay=0;
         return true;
@@ -37,7 +38,11 @@ public partial class Workshop
         return this;
     }
     public void MigrateCatalog(){
-        if(Catalog)return;
+        if(Catalog){
+            // RestoreTune reads the board and CPU even when an older save omitted empty slots.
+            if(installed==null||installed.Length<9)Array.Resize(ref installed,9);
+            return;
+        }
         startYear=PartCatalog.Era(Math.Max(FirstYear,startYear)+Math.Max(0,day-1)/DaysPerYear);
         catalogVersion=1;
         installed=new string[9];

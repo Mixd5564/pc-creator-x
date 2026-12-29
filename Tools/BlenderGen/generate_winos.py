@@ -31,48 +31,53 @@ def glow(x,y,rx,ry):
     return np.exp(-((u-x)/rx)**2-((v-y)/ry)**2)
 
 
-aero = mix([11,104,197],[100,208,251],glow(.62,.27,.54,.52))
-aero = mix(aero,[0,56,152],v**2)
-for i,col in enumerate(([11,87,193],[25,188,234],[21,109,224],[25,228,198])):
-    d = v-(.6+.1*i+.13*np.sin(5.3*u+i*.59)-.31*u**3)
-    aero = mix(aero,col,.55*np.exp(-abs(d)*6)*(d>0))
-    aero += np.exp(-abs(d)*145)[...,None]*[69,55,33]
-for j in range(18):
-    d = v-(.92-.34*u+.12*np.sin(6*u+.048*j)+.006*j)
-    aero += np.exp(-abs(d)*430)[...,None]*[24,30,18]
+def ribbon(img,d,shade,light,width,glint):
+    # Signed distance in screen heights. Feather even the narrow specular crest.
+    t=np.maximum(0,d)/width
+    layer=mix(shade,light,np.exp(-t*1.35))
+    layer+=np.exp(-abs(d)*175)[...,None]*glint
+    return mix(img,layer,(.5+d*h)*np.exp(-t*.29))
+
+
+vignette=np.clip(1-.55*(u-.56)**2-.31*(v-.5)**2,0,1)[...,None]
+aero=mix([4,38,124],[72,200,249],glow(.67,.26,.56,.58))
+for i in range(5):
+    curve=.51+.105*i+.18*np.sin(u*4.7+.51*i)-.24*u**4
+    aero=ribbon(aero,v-curve,[2,42,128],[19,132+15*i,247],.20,[88,58,18])
+for j in range(7):
+    d=v-(.95-.52*u+.13*np.sin(6*u+.07*j)+.007*j)
+    aero+=np.exp(-abs(d)*285)[...,None]*[52,48,28]
+aero+=glow(.76,.38,.16,.17)[...,None]*[95,87,32]
 for j in range(42):
     x,y=rng.uniform(.25,.97),rng.uniform(.43,.94)
     r=rng.uniform(.001,.006)
-    aero+=glow(x,y,r,r*1.78)[...,None]*75
-save(7,aero+glow(.82,.59,.16,.12)[...,None]*[125,93,33])
+    aero+=glow(x,y,r,r*1.78)[...,None]*77
+save(7,aero*vignette)
 
 metro=mix([8,49,139],[0,185,203],.7*u+.37*(1-v))
 for i,col in enumerate(([0,152,214],[0,85,172],[4,53,145],[0,122,189],[13,212,214])):
     metro=mix(metro,col,.6*((v+(.66 if i%2 else -.49)*u)>(.13+.14*i if i%2 else .06+.09*i)))
 save(8,metro)
 
-beam=mix([3,18,53],[1,130,236],glow(.68,.46,.43,.65))
+beam=mix([2,12,39],[8,109,212],glow(.71,.45,.52,.73))
 for j in range(36):
     d=(v-.45)-(.72-u)*rng.uniform(-1.6,1.6)
-    beam+=np.exp(-abs(d)*rng.uniform(25,190))[...,None]*[1,6,8]
-for i in range(4):
-    x=.625+(i%2)*.098
-    y=.45+(i//2-.5)*.181
-    q=v-y-(u-.62)*(i//2-.5)*.32
-    inside=(u>x)&(u<x+.088)&(abs(q)<.08+(u-.62)*.15)
-    beam=mix(beam,[99,224,255],inside*(1-(u-x)*5))
-save(10,beam)
+    beam+=np.exp(-abs(d)*rng.uniform(25,190))[...,None]*[.5,2,4]
+for j in range(5):
+    d=v-.82+.98*(u-.17)-.18*j+.14*np.sin(4*u-.57*j)
+    beam=ribbon(beam,d,[4,18,57],[4,83+20*j,219],.18,[33,59,46])
+save(10,beam*vignette)
 
-silk=mix([18,44,124],[151,213,255],glow(.66,.32,.49,.59))
-for i in range(11):
-    phase=i*.34
-    ridge=.84-.065*i+.23*np.sin(5*u+phase)+.17*np.sin(10*u-phase*.8)
-    d=(v-ridge)/(.14+.08*np.cos(u*7+phase))
-    fold=mix([6,20,105],[33,105,250],np.exp(-abs(d)*1.5))
-    fold=mix(fold,[160,229,255],np.exp(-abs(d-.11)*12)*(.48+.42*np.cos(8*u+phase)))
-    fold+=np.exp(-abs(d)*82)[...,None]*[61,67,48]
-    silk=mix(silk,fold,np.clip(d*100,0,1)*np.exp(-abs(d)*.53))
-save(11,silk)
+silk=mix([14,18,80],[88,154,255],glow(.64,.22,.46,.54))
+for j in range(10):
+    t=j*.43
+    edge=.22+.094*j+.29*np.cos(5.3*u+t*.62)+.092*np.sin(11*u-1.1*t)
+    width=.135+.073*np.sin(8*u-t)
+    highlight=mix([54,69,238],[94,199,255],.5+.5*np.cos(8*u+t))
+    shade=mix([7,15,68],[58,27,165],glow(.83,.64,.34,.58))
+    silk=ribbon(silk,v-edge,shade,highlight,width,[78,72,48])
+silk+=glow(.79,.48,.33,.41)[...,None]*[22,6,36]
+save(11,silk*vignette)
 
 # Three shared, era-independent landscape palettes.
 for i,(sky,light,ridge) in enumerate([([21,37,77],[83,212,190],[7,48,68]),

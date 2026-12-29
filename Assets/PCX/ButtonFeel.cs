@@ -7,9 +7,11 @@ public sealed class ButtonFeel : MonoBehaviour, IPointerDownHandler, IPointerUpH
 {
     RectTransform rect;
     Vector2 offset;
+    Button button;
     bool pressed;
+    void Awake()=>button=GetComponent<Button>();
     public void OnPointerDown(PointerEventData e){
-        if(pressed||e.button!=PointerEventData.InputButton.Left||!GetComponent<Button>().IsInteractable())return;
+        if(pressed||e.button!=PointerEventData.InputButton.Left||!button.IsInteractable())return;
         rect=(RectTransform)transform;
         offset=rect.rect.center*.03f;
         rect.anchoredPosition+=offset;

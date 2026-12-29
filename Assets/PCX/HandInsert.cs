@@ -107,7 +107,7 @@ public partial class PCGame
         busy=false;
         if(!game.localPC){Apply();return;}
         if(caseOpen&&(game.pick!=null?home.Personal.Replace(home,game.pick):home.Personal.Swap(home,upgradeSlot,pro))){
-            fx.Play("part_snap");vibration.Pulse(25);
+            fx.Play("part_snap");vibration.Pulse(15);
         }
         Changed();
     }

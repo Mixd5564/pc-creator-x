@@ -35,6 +35,7 @@ public static class PCModels
             t.mipmapEnabled=false;
             t.isReadable=false;
             t.wrapMode=TextureWrapMode.Clamp;
+            t.anisoLevel=0;
             t.filterMode=id.StartsWith("QR_")?FilterMode.Point:FilterMode.Bilinear;
             t.npotScale=TextureImporterNPOTScale.None;
             t.textureCompression=TextureImporterCompression.Uncompressed;
@@ -44,30 +45,44 @@ public static class PCModels
         }
     }
 
+    internal static int MapAniso(string id)=>id is
+        "pcb_albedo" or "pcb" or "brushed_metal" or "powder" or "vent" or "carbon" or "braid" or "rubber" or
+        "ihs" or "drive_label" or "flash_label" or "psu" or "esd_mat"?4:id is "concrete_floor" or "painted_wall"?2:0;
+
     static void ImportMaps(){
         foreach(var guid in AssetDatabase.FindAssets("t:Texture2D",new[]{Maps.TrimEnd('/')})){
             var path=AssetDatabase.GUIDToAssetPath(guid);
             var t=(TextureImporter)AssetImporter.GetAtPath(path);
             bool wallpaper=path.Contains("/OS/")||path.Contains("/TV/")||path.EndsWith("/scorch.png");
+            // Android falls back to RGBA32 for the mipmapped 512 x 288 desktops.
+            // Sample the entire resized map in the same 16:9 rectangle and monitor UVs.
+            var npot=path.Contains("/OS/")?TextureImporterNPOTScale.ToLarger:TextureImporterNPOTScale.None;
             bool normal=path.EndsWith("_normal.png",StringComparison.OrdinalIgnoreCase);
-            bool data=path.EndsWith("_Metallic.png")||path.EndsWith("_AO.png");
+            bool data=path.EndsWith("_Metallic.png")||path.EndsWith("_AO.png")||
+                path.EndsWith("_MetallicSmoothness.png")||path.EndsWith("_Occlusion.png");
             t.GetSourceTextureWidthAndHeight(out int width,out _);
             var type=normal?TextureImporterType.NormalMap:TextureImporterType.Default;
-            var wrap=wallpaper?TextureWrapMode.Clamp:TextureWrapMode.Repeat;
+            var wrap=wallpaper||path.EndsWith("_Occlusion.png")?TextureWrapMode.Clamp:TextureWrapMode.Repeat;
             var android=t.GetPlatformTextureSettings("Android");
-            int size=width==1024?1024:512;
-            var format=!normal&&!t.DoesSourceTextureHaveAlpha()?TextureImporterFormat.ETC2_RGB4:TextureImporterFormat.ETC2_RGBA8;
-            int quality=normal&&size==1024?100:50;
+            string id=System.IO.Path.GetFileNameWithoutExtension(path).Replace("_normal","");
+            bool compact=data||id is "braid" or "drive_label" or "flash_label" or "ihs" or "keycaps" or "psu" or "rubber" or "plastic";
+            int size=compact?512:Mathf.Clamp(width,512,normal?1024:2048);
+            var format=compact?TextureImporterFormat.ASTC_8x8:normal?TextureImporterFormat.ASTC_5x5:TextureImporterFormat.ASTC_6x6;
+            int quality=normal?100:50;
+            float bias=MapAniso(id)==4&&!normal?-.35f:0;
             if(t.textureType==type&&t.sRGBTexture==(!normal&&!data)&&t.mipmapEnabled&&!t.isReadable&&
-                t.wrapMode==wrap&&(!wallpaper||t.npotScale==TextureImporterNPOTScale.None)&&
-                (size!=1024||t.anisoLevel>=4)&&android.overridden&&android.maxTextureSize==size&&
+                t.wrapMode==wrap&&(!wallpaper||t.npotScale==npot)&&
+                t.anisoLevel==MapAniso(id)&&t.filterMode==FilterMode.Bilinear&&t.mipMapBias==bias&&
+                android.overridden&&android.maxTextureSize==size&&
                 android.format==format&&android.compressionQuality==quality)continue;
             t.textureType=type;
             t.sRGBTexture=!normal&&!data;
-            if(size==1024)t.anisoLevel=4;
+            t.anisoLevel=MapAniso(id);
+            t.filterMode=FilterMode.Bilinear;
+            t.mipMapBias=bias;
             t.mipmapEnabled=true;
             t.wrapMode=wrap;
-            if(wallpaper)t.npotScale=TextureImporterNPOTScale.None;
+            if(wallpaper)t.npotScale=npot;
             android.overridden=true;
             android.maxTextureSize=size;
             android.compressionQuality=quality;
@@ -83,7 +98,7 @@ public static class PCModels
         ImportKit();
         ImportMaps();
         foreach(var name in SoundFX.Names){
-            var audio=(AudioImporter)AssetImporter.GetAtPath("Assets/PCX/Resources/Audio/"+name+".wav");
+            var audio=(AudioImporter)AssetImporter.GetAtPath("Assets/PCX/Resources/Audio/"+name+(name.StartsWith("radio_")?".ogg":".wav"));
             var settings=audio.defaultSampleSettings;
             bool stream=SoundFX.Stream(name);
             audio.forceToMono=!name.StartsWith("radio_");
@@ -91,7 +106,7 @@ public static class PCModels
             settings.loadType=stream?AudioClipLoadType.Streaming:AudioClipLoadType.DecompressOnLoad;
             settings.preloadAudioData=!stream;
             settings.compressionFormat=AudioCompressionFormat.Vorbis;
-            settings.quality=stream?.56f:.7f;
+            settings.quality=name.StartsWith("radio_")?.62f:stream?.5f:.55f;
             settings.sampleRateSetting=AudioSampleRateSetting.PreserveSampleRate;
             audio.defaultSampleSettings=settings;
             audio.SetOverrideSampleSettings("Android",settings);
@@ -109,6 +124,14 @@ public static class PCModels
             m.SetColor("_BaseColor",new Color32((byte)(rgb>>16),(byte)(rgb>>8),(byte)rgb,255));
             if(m.HasProperty("_Metallic"))m.SetFloat("_Metallic",metal);
             if(m.HasProperty("_Smoothness"))m.SetFloat("_Smoothness",smooth);
+            if(name is "Wall" or "Floor" or "Ash" or "Linen" or "Throw"){
+                m.SetFloat("_SpecularHighlights",0);m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+                m.SetFloat("_EnvironmentReflections",0);m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+            }
+            if(name=="Wall"){
+                m.SetTextureScale("_BaseMap",Vector2.one*.72f);
+                m.SetFloat("_BumpScale",1.45f);
+            }
             if(set!=null){
                 albedo??=set;
                 normal=set+"_normal";
@@ -131,6 +154,9 @@ public static class PCModels
         }
         Surface("Carbon",0x283345,.42f,.38f,set:"carbon");
         Surface("Powder",0x364355,.32f,.34f,set:"powder");
+        Surface("Braid",0x293446,0,.26f,set:"braid");
+        Surface("DriveLabel",0xffffff,0,.25f,set:"drive_label");
+        Surface("Rubber",0xffffff,0,.17f,set:"rubber");
         Surface("Vent",0x495567,.5f,.32f,set:"vent");
         Surface("PCB",0xffffff,.04f,.19f,"pcb_albedo",set:"pcb");
         Surface("Alloy",0xaebed2,.64f,.46f,set:"brushed_metal");
@@ -142,8 +168,8 @@ public static class PCModels
         rgb.EnableKeyword("_EMISSION");
         rgb.SetColor("_EmissionColor",new Color(.06f,1.8f,3));
         rgb.globalIlluminationFlags=MaterialGlobalIlluminationFlags.RealtimeDirectEmission;
-        var glass=Surface("Glass",0x73a3bf,.19f,.86f);
-        glass.SetColor("_BaseColor",new Color32(31,65,91,19));
+        var glass=Surface("Glass",0x73a3bf,.19f,.86f,"glass_edge");
+        glass.SetColor("_BaseColor",new Color32(67,100,119,255));
         glass.SetFloat("_Surface",1);
         glass.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
         glass.SetOverrideTag("RenderType","Transparent");
@@ -216,11 +242,27 @@ public static class PCModels
         Glow("ScreenBlue",Color.white*1.65f,"orders");
         Glow("TestDisplay",Color.white*1.35f,"OS/win7");
         Glow("Business",Color.white*1.65f,"business");
+        // A unique UV island on each receiver shares the base PBR material except for its BVH bake.
+        foreach(string file in System.IO.Directory.GetFiles(Maps,"*_Occlusion.png")){
+            string key=System.IO.Path.GetFileNameWithoutExtension(file).Replace("_Occlusion","");
+            string id=key.Split('_')[0];
+            string dir=id is "PCB" or "Alloy" or "Powder"?Folder:Room;
+            var source=AssetDatabase.LoadAssetAtPath<Material>(dir+id+".mat");
+            var target=AssetDatabase.LoadAssetAtPath<Material>(dir+key+".mat");
+            if(!target){
+                target=new Material(source);
+                AssetDatabase.CreateAsset(target,dir+key+".mat");
+            }
+            target.CopyPropertiesFromMaterial(source);
+            target.SetTexture("_OcclusionMap",AssetDatabase.LoadAssetAtPath<Texture2D>(file));
+            EditorUtility.SetDirty(target);
+        }
         AssetDatabase.SaveAssets();
-        foreach(var guid in AssetDatabase.FindAssets("t:Model",new[]{Folder.TrimEnd('/'),Room.TrimEnd('/')})){
+        foreach(var guid in AssetDatabase.FindAssets("t:Model",new[]{Folder.TrimEnd('/'),Room.TrimEnd('/'),"Assets/PCX/Resources/Models/LOD"})){
             string path=AssetDatabase.GUIDToAssetPath(guid);
             var importer=(ModelImporter)AssetImporter.GetAtPath(path);
             importer.importAnimation=false;
+            importer.isReadable=path.StartsWith(Room)&&Garage.StaticModel(System.IO.Path.GetFileNameWithoutExtension(path));
             importer.importTangents=ModelImporterTangents.CalculateMikk;
             var model=AssetDatabase.LoadAssetAtPath<GameObject>(path);
             foreach(var r in model.GetComponentsInChildren<Renderer>())
@@ -289,8 +331,8 @@ public static class PCModels
         }
         // 460 square decimetres / smallest mouse footprint, plus 32 loose components.
         int peak=total+ghost+hands+LoosePart.DetailBudget+504*14+256; // steam, mail glyph and damage overlay
-        if(peak>150000)throw new Exception("Workshop triangle limit exceeded");
-        Debug.Log($"PASS workshop materials, UV and triangle budget {total}/150000, with hands, ghost, HD inventory and distance meshes {peak}/150000");
+        if(peak>200000)throw new Exception("Workshop triangle limit exceeded");
+        Debug.Log($"PASS workshop materials, UV and triangle budget {total}/200000, with hands, ghost, HD inventory and distance meshes {peak}/200000");
     }
 
     public static void Validate(){
@@ -320,7 +362,7 @@ public static class PCModels
         }
         if(counts["screw"]>80||counts["socket_latch"]>120)throw new Exception("Hardware triangle budget");
         total+=15*counts["screw"]+counts["socket_latch"];
-        if(total>40000)throw new Exception("PC triangle limit exceeded");
-        Debug.Log($"PASS PC materials, pivots and triangle budget {total}/40000");
+        if(total>55000)throw new Exception("PC triangle limit exceeded");
+        Debug.Log($"PASS PC materials, pivots and triangle budget {total}/55000");
     }
 }

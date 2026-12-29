@@ -35,9 +35,9 @@ OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## Workshop audio
 
-All 26 bundled recordings and interface assets below are dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The links identify the author and original release. Freesound excerpts use the public HQ MP3 previews. The Kenney WAV files come from Calinou’s conversion of the Interface Sounds pack. The two radio loops come from OpenGameArt.
+All 28 bundled recordings and interface assets below are dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The links identify the author and original release. Freesound excerpts use the public HQ MP3 previews. The Kenney WAV files come from Calinou’s conversion of the Interface Sounds pack. The four music tracks come from OpenGameArt.
 
-The selected source intervals are stored under `Tools/AudioGen/Sources`. Times refer to the public preview. The effects were downmixed, trimmed, filtered, faded and levelled. The two music loops retain their original duration and channels. The credit for OwlStorm’s kettle recording is Ashe Kirk / Owlish Media. User overrides under `External` are separate from these bundled assets.
+The selected source intervals are stored under `Tools/AudioGen/Sources`. Times refer to the public preview. The effects were downmixed, trimmed, filtered, faded and levelled. Music is stereo at 44.1 kHz with 1.5 s edge fades. See `Assets/Audio/MUSIC_CREDITS.txt` for direct sources. The credit for OwlStorm’s kettle recording is Ashe Kirk / Owlish Media. User overrides under `External` are separate from these bundled assets.
 
 | Game clip | Original and credit | Interval |
 | --- | --- | --- |
@@ -65,5 +65,7 @@ The selected source intervals are stored under `Tools/AudioGen/Sources`. Times r
 | `ui_click` | [Kenney · click_001](https://github.com/Calinou/kenney-interface-sounds) | Full |
 | `ui_tab` | [Kenney · select_002](https://github.com/Calinou/kenney-interface-sounds) | Full |
 | `ui_error` | [Kenney · error_002](https://github.com/Calinou/kenney-interface-sounds) | Full |
-| `radio_lofi` | [Pointless loop by iamoneabe](https://opengameart.org/content/pointless-loop) | Full |
-| `radio_synthwave` | [Synthwave House Loop by Fupi](https://opengameart.org/content/synthwave-house-loop) | Full |
+| `radio_lofi` | [First Snow by HoliznaCC0](https://opengameart.org/content/lo-fi-and-chill-collection) | Full |
+| `radio_synthwave` | [Eyeless (Retrowave) by Never Sleep](https://opengameart.org/content/eyeless-retrowave) | 0–209.96 s |
+| `radio_menu` | [Cosmic Navigation by Synth-thetic](https://opengameart.org/content/cosmic-navigation) | Full |
+| `radio_focus` | [Steller Dreams by Synth-thetic](https://opengameart.org/content/steller-dreams) | Full |

@@ -12,6 +12,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Keys
+    second: {fileID: 2100000, guid: 51242c71e5788ad45bd2c605facf8a8a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Steel
     second: {fileID: 2100000, guid: d75739e5b454068488581313a72a8401, type: 2}
   materials:

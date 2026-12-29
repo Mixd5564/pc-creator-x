@@ -17,6 +17,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: DriveLabel
+    second: {fileID: 2100000, guid: 73bcfcb3c74304f419137c410a500963, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Ink
     second: {fileID: 2100000, guid: e2f185d61c35bd04581cdd5ca5d650ed, type: 2}
   - first:

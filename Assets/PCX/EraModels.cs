@@ -5,10 +5,11 @@ using V=UnityEngine.Vector3;
 internal sealed partial class Rig
 {
     readonly Dictionary<string,Transform> variants=new();
+    readonly Dictionary<Transform,PartInfo> painted=new();
     readonly V[] mounts=new V[9];
     readonly Transform[] originalModels=new Transform[9];
     Transform shell;
-    readonly Material plates=new Material(Resources.Load<Material>("Models/Workshop/Paper"));
+    readonly Material plates=Resources.Load<Material>("Models/Workshop/Paper");
 
     // The closed chassis has a lower drive bay below the ATX cable return.
     V DriveMount(PartInfo p)=>p.Index==4&&!p.m2&&shell.name.StartsWith("case_office")?V.down*32:V.zero;
@@ -26,27 +27,29 @@ internal sealed partial class Rig
         return group;
     }
     void Paint(Transform group,PartInfo p){
+        if(painted.TryGetValue(group,out var current)&&current==p)return;
         int n=System.Array.IndexOf(PartCatalog.All,p);
         if(n<0)return;
-        var block=new MaterialPropertyBlock();
+        painted[group]=p;
         foreach(var r in group.GetComponentsInChildren<MeshRenderer>(true)){
             var mats=r.sharedMaterials;
             for(int i=0;i<mats.Length;i++){
-                string name=mats[i].name;
-                if(p.modelKey=="drive_hdd"&&name!="Paper"&&name!="Ink"){
-                    Matte(r,i,name=="Alloy"?new Color(.44f,.49f,.56f):new Color(.09f,.12f,.16f));
+                string name=mats[i].name.Split('_')[0];
+                if(p.modelKey=="drive_hdd"&&name!="Paper"&&name!="Ink"&&name!="DriveLabel"){
+                    mats[i]=Matte(mats[i],name=="Alloy"?new Color(.44f,.49f,.56f):new Color(.09f,.12f,.16f));
                     continue;
                 }
                 if(name!="PCB"&&name!="Powder"&&name!="Steel"&&name!="Carbon"&&!(p.Index==6&&name=="Alloy"))continue;
                 Color tone=name=="PCB"?
-                    p.year<=2012?(n%2==0?new Color(.76f,1.14f,.86f):new Color(.57f,.94f,1.55f)):
-                    new Color(.84f,.53f,.52f):
+                    p.year<=2012?new Color(.76f,1.25f,.76f):
+                    new Color(.94f,.74f,.79f):
                     Color.HSVToRGB(n*.173f%1,.28f,.23f+.037f*(n%4));
                 if(name=="Alloy")tone=new Color(.53f,.61f,.69f);
                 if(name=="Powder"&&p.year>=2023&&n%3==0)tone=new Color(.8f,.86f,.91f);
-                block.SetColor("_BaseColor",tone);
-                r.SetPropertyBlock(block,i);
+                mats[i]=materialPool.Get(mats[i],"catalog",tone);
+                mats[i].SetColor("_BaseColor",tone);
             }
+            r.sharedMaterials=mats;
         }
         if(p.Index==9)group=group.Find("Body");
         var plate=group.Find("Nameplate");
@@ -54,9 +57,6 @@ internal sealed partial class Rig
             plate=new GameObject("Nameplate",typeof(MeshFilter),typeof(MeshRenderer)).transform;
             plate.SetParent(group,false);
             plate.GetComponent<MeshFilter>().sharedMesh=Resources.GetBuiltinResource<Mesh>("Quad.fbx");
-            plates.SetTexture("_BaseMap",Resources.Load<Texture2D>("Data/plates"));
-            plates.SetColor("_BaseColor",Color.white);
-            plate.GetComponent<MeshRenderer>().sharedMaterial=plates;
             plate.GetComponent<MeshRenderer>().shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
         }
         bool aio=p.modelKey.StartsWith("aio");
@@ -70,17 +70,20 @@ internal sealed partial class Rig
         plate.localPosition=p.Index==9?pos*.001f:(mounts[p.Index]+DriveMount(p)+pos)*.01f;
         plate.localScale=new V(size,size/8,1)*(p.Index==9?.001f:.01f);
         if(p.Index==3)plate.localRotation=Quaternion.Euler(0,0,90);
-        block.Clear();
-        block.SetVector("_BaseMap_ST",new Vector4(.25f,1f/32,n%4*.25f,1-(n/4+1)/32f));
-        plate.GetComponent<MeshRenderer>().SetPropertyBlock(block);
+        var printed=materialPool.Get(plates,p.id);
+        printed.SetTexture("_BaseMap",Resources.Load<Texture2D>("Data/plates"));
+        printed.SetColor("_BaseColor",Color.white);
+        printed.SetTextureScale("_BaseMap",new Vector2(.25f,1f/32));
+        printed.SetTextureOffset("_BaseMap",new Vector2(n%4*.25f,1-(n/4+1)/32f));
+        plate.GetComponent<MeshRenderer>().sharedMaterial=printed;
     }
-    static void Matte(Renderer renderer,int index,Color tone){
-        var matte=new MaterialPropertyBlock();
+    Material Matte(Material source,Color tone){
+        var matte=materialPool.Get(source,"matte",tone);
         matte.SetColor("_BaseColor",tone);
         matte.SetFloat("_Smoothness",.09f);
         matte.SetFloat("_Metallic",.08f);
         matte.SetColor("_EmissionColor",Color.black);
-        renderer.SetPropertyBlock(matte,index);
+        return matte;
     }
     void ConfigureModels(Workshop w){
         var chassis=w?.Catalog==true?w.Case:null;

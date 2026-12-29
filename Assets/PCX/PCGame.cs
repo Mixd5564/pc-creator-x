@@ -23,56 +23,40 @@ public partial class PCGame : MonoBehaviour
     static void Boot(){
         if(SceneManager.GetActiveScene().name=="Workshop")new GameObject("PC Creator X").AddComponent<PCGame>().Init();
     }
-    public static Workshop Load(string key){
-        try{
-            var saved=JsonUtility.FromJson<Workshop>(PlayerPrefs.GetString(key,""))??new Workshop();
-            if(saved.startYear<Workshop.FirstYear)saved.startYear=Workshop.FirstYear;
-            if(saved.job==0&&saved.step>=3&&saved.paste==0)saved.paste=.78f;
-            saved.MigrateCatalog();
-            saved.RestoreOS();
-            _=saved.Personal;
-            saved.Layout.Restore(saved);
-            if(saved.Cleaning&&saved.dust?.Length!=Workshop.Zones)saved.StartDust(saved.step);
-            return saved;
-        }
-        catch(ArgumentException){return new Workshop().EnableCatalog();}
-    }
+    public static Workshop Load(string key)=>new SaveSlot(key).Read();
     void Init(){
-        Application.targetFrameRate=60;
-        cam=Camera.main;InitGraphics();
-        fx=new SoundFX(gameObject);
+#if UNITY_EDITOR
+        synchronousPreview=Application.isBatchMode&&UnityEditor.SessionState.GetBool("PCX.capture",false);
+#endif
+        cam=Camera.main;InitUI();Layout();
+        BeginLoad(LoadTarget.Startup);
+    }
+    void LoadState(){
         vibration.Load();
         mix.Load();
         difficulty=(AssemblyDifficulty)Mathf.Clamp(PlayerPrefs.GetInt("difficulty",PlayerPrefs.GetInt("manual",1)),0,2);
-        career=Load("career1");free=Load("free1");free.sandbox=true;
+        career=careerSlot.Read();free=sandboxSlot.Read();free.sandbox=true;CheckSlots();
+        updateBanner=Persistent&&careerSlot.UpgradingFromSeven&&!PlayerPrefs.HasKey("news080");
         progress=new CareerProgress();progress.Record(career);
         career.SetDifficulty(difficulty);free.SetDifficulty(difficulty);
         sensitivity=Mathf.Clamp(PlayerPrefs.GetInt("lookPercent",50*Mathf.Clamp(PlayerPrefs.GetInt("speed",1),0,2)),0,100);
-        rig=new Rig(cam);objective=Garage.CreateMarker(transform);InitUI();Go(Page.Menu);
-    }
-    void Save(){
-        if(!Application.isPlaying)return;
-#if UNITY_EDITOR
-        if(Application.isBatchMode)return;
-#endif
-        vibration.Save();
-        mix.Store();
-        PlayerPrefs.SetString("career1",JsonUtility.ToJson(career));
-        PlayerPrefs.SetString("free1",JsonUtility.ToJson(free));
-        PlayerPrefs.SetInt("difficulty",(int)difficulty);
-        progress.Record(career);progress.Save();
-        PlayerPrefs.SetInt("theme",theme);PlayerPrefs.SetInt("lookPercent",sensitivity);
-        PlayerPrefs.SetInt("fps",showFps?1:0);
-        PlayerPrefs.Save();
     }
     void Play(bool sandbox){
+        BeginLoad(sandbox?LoadTarget.Sandbox:LoadTarget.Career);
+    }
+    void EnterWorkshop(bool sandbox){
         catalogFilter=0;storeScroll=1;compatibleOnly=false;
+        if(sandbox&&sandboxSlot.Blocked){sandboxSlot.ConfirmReplacement();free=new Workshop{sandbox=true}.EnableCatalog();}
         game=sandbox?free:career;
         if(sandbox&&game.job<0)game.StartJob(0);
         rig.living.kitchen.Reset();
         SpawnPlayer();Go(Page.Room);
     }
     void Go(Page p){
+        if(p!=Page.NoSignal)signalReason=null;
+        if(p==Page.Menu&&page!=Page.Menu)SaveNow();
+        thermal=false;
+        if(page==Page.Monitor&&p!=Page.Monitor&&game?.os?.page==OSPage.Bios)OS.Boot();
         if(page==Page.Room&&p!=Page.Room&&game!=null&&!game.localPC)game.Layout.Return();
         if(p!=Page.Bench)rearMode=deskMode=false;
         if(home!=null&&p!=Page.Monitor&&p!=Page.Bench){
@@ -83,17 +67,22 @@ public partial class PCGame : MonoBehaviour
         inspected=-1;pending=false;notice="";page=p;rig.ResetCamera(p==Page.Bench);orderOpen=false;
         componentList=summaryOpen=false;
         Draw();
-        if(switchView&&!Application.isBatchMode){
+        if(switchView&&!Application.isBatchMode&&!loading){
             var shade=Panel(0,0,W,H,0x080a11,.8f);
             shade.CrossFadeAlpha(0,.19f,true);
             Destroy(shade.gameObject,.24f);
         }
     }
     void Back(){
-        if(busy)return;
+        if(busy||loading)return;
+        if(importOpen){importOpen=false;Draw();return;}
+        if(page==Page.Menu&&ReleaseVisible){Later();return;}
+        if(rig.photo){ExitPhoto();return;}
+        if(showNews){showNews=false;Draw();return;}
         if(page==Page.Options&&confirmReset){confirmReset=false;Draw();return;}
-        if(page==Page.Monitor&&OS.page==OSPage.Bios&&firmwareTune){firmwareTune=false;Draw();return;}
+        if(page==Page.Monitor&&OS.page==OSPage.Bios){ExitFirmware();return;}
         if(page==Page.Monitor&&startOpen){startOpen=false;Draw();return;}
+        if(thermal){ThermalSwitch();return;}
         if(page==Page.Bench&&rearMode&&!deskMode){rearMode=false;rig.QuickView(0);Draw();return;}
         if(page==Page.Bench&&pending&&!confirmCancel){pending=false;game.pick=null;notice="";Draw();return;}
         if(inspecting){EndInspection();return;}
@@ -109,7 +98,11 @@ public partial class PCGame : MonoBehaviour
         }
     }
     float Center=>page==Page.Menu?.7f:page==Page.Bench?(L+R)*.5f/W:.5f;
+    Text clockHud;
+    int clockHour;
     void Draw(){
+        clockHud=null;
+        rig.StopThermal();
         if(benchScene!=null&&(page!=Page.Monitor||minimized||game?.os?.operation!=OSOperation.Benchmark))
             benchScene.Stop();
         movement=Vector2.zero;
@@ -117,12 +110,14 @@ public partial class PCGame : MonoBehaviour
         applying=false;assemblyTouch=null;
         Layout();
         bool walking=page==Page.Room||page==Page.Pause;
-        rig.EnterGarage(walking);
+        cam.enabled=!loading&&page!=Page.Monitor;
+        rig.EnterGarage(walking,page!=Page.Bench&&page!=Page.Monitor&&!walking);
         objective.gameObject.SetActive(page==Page.Room);
         bool atPC=(walking||page==Page.Bench||page==Page.Monitor)&&game!=null&&game.job>=0;
         rig.running=!atPC||game.os.Powered;
-        rig.Monitor(atPC?game.os:null,page==Page.Bench&&!game.localPC&&!game.Cleaning&&(game.Ready||game.Service||game.Repair&&!game.Working),atPC&&game.os.Powered?Wallpaper:null);
+        rig.Monitor(atPC?game.os:null,page==Page.Bench&&!thermal&&!game.localPC&&!game.Cleaning&&(game.Ready||game.Service||game.Repair&&!game.Working),atPC&&!game.os.NoVideo?Wallpaper:null);
         var owner=home??game;
+        if(owner!=null)rig.switches[0].SetHour(rig.photo?hours[photoPhase]:owner.SkyHour);
         if(owner!=null&&rearMode)owner.Layout.SyncPorts(owner);
         bool inWorkshop=walking||page==Page.Bench||page==Page.Monitor;
         rig.Arrange(inWorkshop?owner:null,walking,page==Page.Bench||page==Page.Monitor,
@@ -130,34 +125,55 @@ public partial class PCGame : MonoBehaviour
         rig.RouteCords(inWorkshop?owner:null,rearMode);
         if(atPC)ShowOrder();else rig.Show(9);
         if(atPC&&game.Cleaning)rig.DisplayDust(game);
+        if(rig.photo){
+            rig.Controls(game,false,false,false,upgradeSlot);
+            if(game.localPC||game.openClient)rig.OpenPersonal(game.localPC?caseOpen:true);
+            rig.PreviewPart(null,upgradeSlot,pro);
+            rig.PostIndicator(null);
+            fpsLabel=null;
+            PhotoUI();
+            rig.Tick(Center,false);
+            return;
+        }
         switch(page){
             case Page.Room:if(inspecting)InspectHud();else {Room();WalkFrame(0);}break;
             case Page.Pause:WalkFrame(0);Pause();break;
-            case Page.Menu:Menu();break;
+            case Page.Menu:Menu();RecoveryNotice();UpdatePanel();break;
             case Page.Create:CareerSetup();break;
             case Page.Options:Options();break;
             case Page.Help:Help();break;
-            case Page.Bench:if(rearMode)RearUI();else if(game.localPC)PersonalBench();else Bench();break;
+            case Page.Bench:if(thermal)ThermalHud();else if(rearMode)RearUI();else if(game.localPC)PersonalBench();else Bench();break;
             case Page.Monitor:MonitorUI();break;
             case Page.NoSignal:SignalUI();break;
             case Page.Receipt:Receipt();break;
         }
+        clockHour=owner?.DisplayHour??9;
         FpsOverlay();AmbientHud();
         bool bench=page==Page.Bench&&!confirmCancel;
         rig.benchView=page==Page.Bench;
-        rig.Controls(atPC?game:null,bench&&!rearMode,pending,notice!="",upgradeSlot);
+        rig.Controls(atPC?game:null,bench&&!rearMode&&!thermal,pending,notice!="",upgradeSlot);
         if(bench&&game.localPC)rig.OpenPersonal(caseOpen&&!rearMode);
         if(bench&&!game.localPC&&game.openClient)rig.OpenPersonal(true);
-        if(bench&&!rearMode){
+        if(bench&&!rearMode&&!thermal){
+            PhotoButton();
+            DiagnosticTools();
             BuildSummary();
             if(!pending&&!orderOpen&&!game.Working&&!game.Cleaning&&!summaryOpen)ComponentMenu(owner);
         }
         rig.PanelState(bench&&!rearMode&&(game.localPC?caseOpen:game.openClient||!game.GlassOn));
         rig.PreviewPart(bench&&pending&&!rearMode?game:null,upgradeSlot,pro);
+        rig.PostIndicator(bench&&!thermal&&!rearMode&&!game.localPC&&!game.Working?game:null);
         rig.Tick(Center,page==Page.Menu,walking);TrackPorts();
+        if(thermal){rig.StartThermal(game);ThermalFrame();}
+        if(confirmCancel)CancelPrompt(owner);else ToolTip();
+        MusicToast();
     }
     void Update(){
+        if(loading){AdvanceLoad(Time.unscaledDeltaTime);return;}
         if(rig==null)return;
+        fx.Tick(Time.unscaledDeltaTime);
+        TickMusicToast(Time.unscaledDeltaTime);
+        Flush();
         MeasureFps();
         if(game?.os?.Powered==true)fx.UpdateFan(game,Time.unscaledDeltaTime);
         if((width!=Screen.width||height!=Screen.height)&&!busy)Draw();
@@ -167,9 +183,17 @@ public partial class PCGame : MonoBehaviour
             else if(page==Page.Monitor&&OS.page==OSPage.Bios&&keyboard.f10Key.wasPressedThisFrame)SaveFirmware();
             else if(keyboard.escapeKey.wasPressedThisFrame)Back();
         }
+        if(rig.photo){rig.Tick(Center,false);return;}
         if(page==Page.Pause||page==Page.Room&&(confirmRest||busy))return;
         if(page==Page.Room||page==Page.Bench||page==Page.Monitor){
             var owner=home??game;
+            owner.AdvanceSky(Time.unscaledDeltaTime);
+            rig.switches[0].SetHour(owner.SkyHour);
+            if(clockHud&&clockHour!=owner.DisplayHour){
+                clockHour=owner.DisplayHour;
+                clockHud.text=owner.WorkTime;
+            }
+            fx.Atmosphere(Time.unscaledDeltaTime,owner.SkyHour,page==Page.Bench,page==Page.Monitor,cam.transform.position.magnitude);
             owner.SpendEnergy(Time.unscaledDeltaTime);
             if(game.localPC)game.energySeconds=owner.energySeconds;
             EnergyTimer(owner);
@@ -185,7 +209,9 @@ public partial class PCGame : MonoBehaviour
             ApplyPaste(Time.unscaledDeltaTime);
             if(airGesture)Spray(Time.unscaledDeltaTime);
         }
+        if(page==Page.Monitor)return;
         rig.Tick(Center,page==Page.Menu);TrackPorts();
+        if(thermal)ThermalFrame();
     }
     static string Money(int sum)=>sum<0?"−$"+(-sum):"$"+sum;
     void Choose(bool high){
@@ -196,7 +222,7 @@ public partial class PCGame : MonoBehaviour
     void Apply(){
         bool pasteStep=game.job==0&&game.Part==2;
         if(!game.Fit(pro)){fx.Play("ui_error");notice=game.Problem(pro);Draw();return;}
-        if(!pasteStep)vibration.Pulse(25);
+        if(!pasteStep)vibration.Pulse(15);
         fx.Play(pasteStep?"paste_apply":"part_snap");Changed();
     }
     bool confirmCancel;
@@ -221,8 +247,9 @@ public partial class PCGame : MonoBehaviour
                 inspected=-1;Draw();
             });
             view.name=cables?"Задние кабели":labels[i];
-            CardSkin(view.GetComponent<Image>(),.95f);
-            int tint=rig.preset==i||cables&&!OS.AllConnected?accentText:white;
+            bool selected=rig.preset==i;
+            ActionFace(view,selected?primary:dark,selected,selected,12,.96f);
+            int tint=selected?0xffffff:cables&&!OS.AllConnected?accentText:white;
             Icon(symbols[i],42,5,26,tint,view.transform);
             Txt(labels[i],2,31,106,27,17,tint,1,A.MiddleCenter,view.transform);
         }
@@ -238,25 +265,31 @@ public partial class PCGame : MonoBehaviour
         Txt(game.JobTitle,L+74,Y+6,221,62,21,white,1).resizeTextMinSize=16;
         if(game.Hardware){
             BuildProgress();
-        }else Txt(game.Calendar,L+378,Y+6,200,62,21,muted,1);
+        }else{
+            Panel(L+311,Y+19,1,38,muted,.4f);
+            Icon(Symbol.Day,L+341,Y+24,26,accentText);
+            Txt(game.Calendar,L+378,Y+6,200,62,21,white,1);
+        }
         if(game.sandbox&&game.Catalog&&!pending){
             Btn(game.CurrentYear+"   ›",R-399,Y+10,146,55,()=>{
                 game.SetSandboxYear(PartCatalog.Years[(game.EraIndex+1)%6]);Changed();
             }).name="Эпоха сборки";
         }
         if(!game.sandbox){
-            Icon(Symbol.Wallet,R-404,Y+24,28,good);
-            Txt(Money(game.balance),R-362,Y+7,120,62,24,game.balance<0?danger:good,1);
+            Surface(Panel(R-417,Y+14,167,48,0x06372f),0x06372f,.81f,24,.02f,0,0x20966a).name="Баланс";
+            Icon(Symbol.Wallet,R-404,Y+24,28,0x5ce0ae);
+            Txt(Money(game.balance),R-362,Y+7,120,62,24,game.balance<0?0xff9999:0x9ae9c6,1);
         }
         var badge=Btn("",R-235,Y+10,235,55,()=>{orderOpen=!orderOpen;summaryOpen=componentList=false;Draw();});
         badge.name="Заказ";
+        ActionFace(badge,mid,orderOpen);
         Icon(Symbol.Board,13,13,28,accentText,badge.transform);
         Txt(game.resale?"На продажу":game.sandbox?"Песочница":"Работа  "+Money(game.Catalog&&!game.legacyOrder?game.Labor(game.job):game.Fee(game.job)),50,0,144,55,20,white,1,A.MiddleLeft,badge.transform);
-        Icon(orderOpen?Symbol.Minus:Symbol.Plus,198,16,23,white,badge.transform);
+        Icon(orderOpen?Symbol.Up:Symbol.Down,197,17,21,accentText,badge.transform);
 
         Views();
         if(game.Hardware){
-            var undo=Btn("",L,bottom-89,109,69,()=>{game.Undo();Changed();},false,game.CanUndo);
+            var undo=Btn("",L,bottom-89,109,69,()=>{game.Undo();vibration.Pulse(15);Changed();},false,game.CanUndo);
             undo.name="Снять";
             Icon(Symbol.Undo,11,22,25,game.CanUndo?white:muted,undo.transform);
             Txt("Снять",42,0,62,69,17,game.CanUndo?white:muted,1,A.MiddleLeft,undo.transform);
@@ -291,26 +324,32 @@ public partial class PCGame : MonoBehaviour
         }
         if(orderOpen){
             float x=R-321,y=Y+87;
-            Tile(x,y,321,312,ink,1).raycastTarget=true;
+            if(game.job==9&&game.spent==0&&game.BetterCooler is {} cooler)
+                Btn("Улучшить кулер  ·  "+Money(cooler.price),x,y+319,321,57,()=>{
+                    if(game.ImproveCooling())Changed();
+                },true,game.balance>=cooler.price&&game.missing==0&&!OS.Busy,19);
+            bool help=game.NeedsRepairHelp;
+            Tile(x,y,321,help?(game.debt==0?413:342):312,ink,1).raycastTarget=true;
             Checklist(x+19,y+10,291,39);
             Panel(x+17,y+173,287,1,line);
             int net=game.Net;
             Txt(game.resale?"Затраты   "+Money(game.spent):game.sandbox?"Свободная сборка":"Прибыль   "+Money(net),x+19,y+182,282,48,22,net<0?danger:good,1);
-            Btn(game.sandbox||game.resale?"Разобрать ПК":"Отменить заказ",x+15,y+238,291,58,()=>{orderOpen=false;confirmCancel=true;Draw();},false,true,20,"Danger");
+            if(help)RepairHelp(game,x+15,y+234,291);
+            if(!help||game.debt==0)Btn(game.sandbox||game.resale?"Разобрать ПК":"Отменить заказ",x+15,y+(help?340:238),291,58,()=>{orderOpen=false;confirmCancel=true;Draw();},false,true,20,"Danger");
         }
         if(game.Hardware&&inspected>=0&&!confirmCancel)InstalledInfo();
-        if(confirmCancel){
-            Panel(0,0,W,H,0x040608,.72f).raycastTarget=true;
-            float left=W/2-302;
-            Tile(left,Y+207,604,302,dark);
-            Txt(game.sandbox||game.resale?"Разобрать ПК?":"Отменить заказ?",left+35,Y+230,534,67,34,white,2);
-            Txt(game.resale?"Детали вернутся на склад, стоимость корпуса вернётся на баланс.":game.sandbox?"Все детали будут сняты. В корпусе можно будет собрать новый компьютер.":"Вернётся "+Money(game.spent)+". Выполненные этапы будут сброшены.",left+35,Y+302,537,70,23,muted);
-            Btn("Продолжить",left+35,Y+400,254,72,()=>{confirmCancel=false;Draw();},true);
-            Btn(game.sandbox||game.resale?"Разобрать":"Отменить",left+303,Y+400,265,72,()=>{
-                game.Cancel();if(game.sandbox)game.StartJob(0);
-                Save();Go(Page.Room);
-            },skin:"Danger");
-        }
+    }
+    void CancelPrompt(Workshop owner){
+        Panel(0,0,W,H,0x040608,.72f).raycastTarget=true;
+        float left=W/2-302;
+        Tile(left,Y+207,604,302,dark);
+        Txt(owner.sandbox||owner.resale?"Разобрать ПК?":"Отменить заказ?",left+35,Y+230,534,67,34,white,2);
+        Txt(owner.resale?"Детали вернутся на склад, стоимость корпуса вернётся на баланс.":owner.sandbox?"Все детали будут сняты. В корпусе можно будет собрать новый компьютер.":"Вернётся "+Money(owner.spent)+". Выполненные этапы будут сброшены.",left+35,Y+302,537,70,23,muted);
+        Btn("Продолжить",left+35,Y+400,254,72,()=>{confirmCancel=false;Draw();},true);
+        Btn(owner.sandbox||owner.resale?"Разобрать":"Отменить",left+303,Y+400,265,72,()=>{
+            owner.Cancel();if(owner.sandbox)owner.StartJob(0);
+            Save();Go(Page.Room);
+        },skin:"Danger");
     }
     void Guide(float y){
         bool dust=game.Cleaning,pasteStep=game.action==AssemblyAction.Paste;
@@ -326,6 +365,7 @@ public partial class PCGame : MonoBehaviour
             game.Cleanup&&!game.Ready?"Очистите Корзину и проверьте систему":
             game.UnsafeHeat?"Перегрев · проверьте охлаждение и разгон":game.CanDeliver?"Все требования выполнены":dust?"Ведите по пыли, удерживая палец":
             game.Service?game.job==2?"Установите программы по заказу":"Проверьте систему в ShieldScan":
+            game.Tuning&&!game.PassedBench?"Настройте BIOS и TuneX, пройдите Bench3D":
             game.Repair&&!game.PassedBench?"Проверьте ПК в Bench3D":
             !OS.postPassed?"Включите монитор для проверки POST":!OS.installed?"Установите WinOS с флешки":
             game.targetScore>0&&!game.PassedBench?"Запустите Bench3D  •  Цель "+game.targetScore+" pts":"Проверка завершена";
@@ -334,15 +374,16 @@ public partial class PCGame : MonoBehaviour
         Panel(L,y+83,guideWidth,8,line);
         float fraction=game.Screwing?game.ScrewProgress/(float)game.ScrewCount:game.Wiring?(game.wire*2+(game.portSelected?1:0))/6f:
             pasteStep?0:(float)game.CompletedSteps/game.Steps;
-        bar=Panel(L,y+83,guideWidth*fraction,8,blue);
+        var hud=DynamicHud();
+        bar=Panel(L,y+83,guideWidth*fraction,8,blue,1,hud);
         if(dust){
-            dustLabel=Txt("",L+guideWidth-218,y+12,218,58,21,blue,1,A.MiddleRight);
+            dustLabel=Txt("",L+guideWidth-218,y+12,218,58,21,blue,1,A.MiddleRight,hud);
             UpdateDustBar();
         }
         if(game.CanHandOver)Btn("Выдать клиенту",R-282,y+19,282,72,Finish,true,true,23,"Success");
         else if(game.CheckedPC)Btn("В гараж",R-282,y+19,282,72,()=>Go(Page.Room),true);
-        else if(disassemble)Btn("Начать разборку",R-282,y+19,282,72,()=>{game.Undo();Changed();},false,true,21);
-        else if(pasteStep)pasteLabel=Txt("0%   /   Оптимум 60–95%",R-294,y+13,294,74,20,blue,1,A.MiddleRight);
+        else if(disassemble)Btn("Начать разборку",R-282,y+19,282,72,()=>{game.Undo();vibration.Pulse(15);Changed();},false,true,21);
+        else if(pasteStep)pasteLabel=Txt("0%   /   Оптимум 60–95%",R-294,y+13,294,74,20,blue,1,A.MiddleRight,hud);
         else Txt(dust?"Баллончик сжатого воздуха":game.Service||game.Ready?"Питание / Монитор":"Коснитесь метки",
             R-286,y+13,286,74,20,muted,1,A.MiddleRight);
     }
@@ -351,11 +392,12 @@ public partial class PCGame : MonoBehaviour
         if(!game.CanHandOver)return;
         receiptItems.Clear();
         Requirements((label,done)=>{if(done)receiptItems.Add(label);});
-        finished=game.job;paid=game.Fee(finished);expense=game.Expenses;charges=game.Upkeep;
-        profit=game.Complete();progress.Record(game);Save();vibration.Pulse(40);fx.Play("cash_register");Go(Page.Receipt);
+        finished=game.job;paid=game.Fee(finished);expense=game.TotalCosts;charges=game.Upkeep;
+        profit=game.Complete();progress.Record(game);Save();vibration.Pulse(30);fx.Play("cash_register");Go(Page.Receipt);
     }
     void Receipt(){
         Panel(0,0,W,H,0x060b13,.77f).raycastTarget=true;
+        if(finished>=0&&game.lastReview!=null){OrderReceipt(game.lastReview);return;}
         float x=W/2-388,y=Y+44;
         Tile(x,y,776,632,dark,1,null,26).name="Чек заказа";
         Circle(x+31,y+29,59,blue,.17f);

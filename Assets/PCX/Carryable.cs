@@ -53,7 +53,6 @@ internal sealed partial class Rig
     readonly Material[] labels=new Material[9];
     readonly Material previewMat=new Material(Resources.Load<Material>("Models/PC/Glass"));
     readonly Material homeScreen=new Material(Resources.Load<Material>("Models/Workshop/TestDisplay"));
-    readonly Material[] towerLights={new(Resources.Load<Material>("Models/PC/RGB")),new(Resources.Load<Material>("Models/PC/RGB"))};
     readonly Hands defaults=new Hands();
     Transform ghost;
     Item ghostId;
@@ -65,11 +64,6 @@ internal sealed partial class Rig
             if(obj&&Carryable.Port(obj.item)==1)
                 displays[(int)obj.item]=obj.transform.Find(obj.item==Item.TestDisplay?"TestScreen":"Screen").GetComponent<Renderer>();
         InitGrip();
-        for(int pc=0;pc<2;pc++)foreach(var r in objects[pc].GetComponentsInChildren<Renderer>(true)){
-            var mats=r.sharedMaterials;
-            for(int j=0;j<mats.Length;j++)if(mats[j].name=="RGB")mats[j]=towerLights[pc];
-            r.sharedMaterials=mats;
-        }
     }
     Material Package(int i){
         if(!labels[i]){
@@ -91,13 +85,11 @@ internal sealed partial class Rig
         if(key==null)return null;
         var anchor=new GameObject(slot).transform;
         anchor.SetParent(tower,false);
-        var obj=Object.Instantiate(Resources.Load<GameObject>("Models/PC/"+key),anchor,false).transform;
+        var obj=Object.Instantiate(Resources.Load<GameObject>("Models/LOD/lod_"+key),anchor,false).transform;
         obj.name=key;
         obj.localPosition=position*.001f;
         foreach(var r in obj.GetComponentsInChildren<Renderer>()){
-            var materials=r.sharedMaterials;
-            for(int j=0;j<materials.Length;j++)if(materials[j].name=="RGB")materials[j]=towerLights[pc];
-            r.sharedMaterials=materials;
+            r.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
         }
         return obj;
     }
@@ -141,9 +133,13 @@ internal sealed partial class Rig
 
     }
     public void Arrange(Workshop owner,bool walking,bool bench,Texture2D wallpaper,bool personalDesk=false){
+        decor.Show(owner,walking);
         root.gameObject.SetActive(!walking);
         if(ghost)ghost.gameObject.SetActive(false);
         var layout=owner?.Layout??defaults;
+        rgbOwner=owner;
+        rgbPc=personalDesk?owner?.PersonalComputer():owner;
+        awakeTower[0]=awakeTower[1]=false;
         var active=personalDesk?0:bench?1:-1;
         activeDisplay=null;
         if(mailBadge)mailBadge.gameObject.SetActive(false);
@@ -157,7 +153,7 @@ internal sealed partial class Rig
         for(int i=0;i<objects.Length;i++){
             var obj=objects[i];
             var id=(Item)i;
-            bool show=i!=active&&(walking&&layout.Held==id||layout.Present(id,owner));
+            bool show=owner!=null&&i!=active&&(walking&&layout.Held==id||layout.Present(id,owner));
             // In close-up, skip parcels and spare peripherals outside the two powered desks.
             if(show&&!walking){
                 int table=layout.At(id).Table,port=Carryable.Port(id);
@@ -175,6 +171,7 @@ internal sealed partial class Rig
                 if(!show&&!obj)continue;
                 if(!obj){
                     var model=Object.Instantiate(Resources.Load<GameObject>("Models/Workshop/part_box"),room);
+                    Garage.NoCast(model.transform);
                     obj=objects[i]=model.AddComponent<Carryable>();
                     obj.item=(Item)i;
                 }
@@ -183,7 +180,7 @@ internal sealed partial class Rig
             obj.gameObject.SetActive(show);
             if(!show)continue;
             if(obj.item!=layout.Held)obj.Place(layout.At(obj.item));
-            if(i<2&&owner!=null)Populate(obj.transform,owner,i==1);
+            if(i<2&&owner!=null){Populate(obj.transform,owner,i==1);towerLights[i].Find(obj.transform,"RGB");}
         }
         UpdateDetails();
         root.position=active<0?Vector3.up*.056f:layout.items[active].Position;
@@ -191,11 +188,9 @@ internal sealed partial class Rig
         intakeGlow.enabled=walking&&owner!=null&&owner.NeedsIntake;
         foreach(var led in leds)led.sharedMaterial=ledMaterials[0];
         if(owner==null)return;
-        living.kitchen.SetHour(owner.Hour);
         homeScreen.SetTexture("_BaseMap",wallpaper);
         homeScreen.SetTexture("_EmissionMap",wallpaper);
         for(int pc=0;pc<2;pc++){
-            towerLights[pc].SetColor("_EmissionColor",Color.black);
             var tower=(Item)pc;
             if(!layout.Present(tower,owner))continue;
             int desk=layout.At(tower).Table;
@@ -205,8 +200,7 @@ internal sealed partial class Rig
             bool awake=pc==0&&desk==0&&active!=pc;
             var powerState=disk.Indicator(false,awake);
             leds[active==pc?4:pc].sharedMaterial=ledMaterials[(int)powerState];
-            if(powerState==PowerLed.Green)
-                towerLights[pc].SetColor("_EmissionColor",VirtualOS.LightColor(disk.rgbMode,Time.time)*1.6f);
+            awakeTower[pc]=powerState==PowerLed.Green;
             var monitor=layout.Nearest(owner,pc,1);
             if(monitor==Item.Count)continue;
             var state=disk.Indicator(true,awake);
@@ -214,7 +208,7 @@ internal sealed partial class Rig
             var display=displays[(int)monitor];
             if(pc==active)activeDisplay=display;
             if(state==PowerLed.Green){
-                display.sharedMaterial=pc==0?homeScreen:screenOn;
+                display.sharedMaterial=pc==0?homeScreen:disk.NoVideo?screenOff:screenOn;
                 if(pc==0&&walking&&owner.Unread)MailAt(display);
             }
         }
@@ -229,6 +223,7 @@ internal sealed partial class Rig
             var pane=ghost.Find("Shell")?ghost.Find("Shell").GetChild(0).Find("GlassPanel"):ghost.Find("GlassPanel");
             if(pane)pane.gameObject.SetActive(false);
             foreach(var r in ghost.GetComponentsInChildren<Renderer>(true)){
+                if(r.shadowCastingMode==UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly){r.enabled=false;continue;}
                 var slots=r.sharedMaterials;
                 for(int j=0;j<slots.Length;j++)slots[j]=previewMat;
                 r.sharedMaterials=slots;

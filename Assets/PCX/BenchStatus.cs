@@ -16,15 +16,16 @@ public partial class PCGame
     void BuildSummary(){
         if(!game.Catalog||orderOpen||componentList||game.Cleaning||pending)return;
         float x=R-343,y=Y+92;
-        int load=game.Consumption(),supply=game.SupplyWatts;
+        int load=game.Ready&&game.missing==0?OS.Measure(game,1).watts:game.Consumption(),supply=game.SupplyWatts;
         int minimum=game.Fitted(6)?game.Selected(6).minPsu:0;
         bool overload=supply>0&&Mathf.Max(minimum,load)>supply;
-        int color=supply==0?muted:overload?danger:load>=supply*.85f?warning:good;
+        int color=supply==0?muted:overload?danger:load>=supply*.85f?warning:accentText;
         var toggle=Btn("",x,y,343,55,ToggleSummary);
         toggle.name="Сводка ПК";
         Icon(Symbol.Power,11,15,24,color,toggle.transform);
-        Txt("Потребление: "+load+" Вт / БП "+(supply==0?"—":supply+" Вт"),40,0,277,55,17,color,1,A.MiddleLeft,toggle.transform).resizeTextMinSize=14;
-        Txt(summaryOpen?"−":"+",316,0,23,55,21,white,1,A.MiddleCenter,toggle.transform);
+        ActionFace(toggle,dark,summaryOpen,false,12,.96f);
+        Txt("Потребление: "+load+" Вт / БП "+(supply==0?"—":supply+" Вт"),40,16,264,23,16,color,1,A.MiddleLeft,toggle.transform).resizeTextMinSize=14;
+        Icon(summaryOpen?Symbol.Up:Symbol.Down,307,16,23,accentText,toggle.transform);
         if(!summaryOpen)return;
         y+=61;
         Tile(x,y,343,344,ink,.98f).raycastTarget=true;
@@ -36,7 +37,7 @@ public partial class PCGame
         foreach(int s in LoosePart.Slots){
             float top=y+55+row++*34;
             bool present=game.Fitted(s);
-            bool burnt=game.Failed(SlotFault(s))&&s is 3 or 5 or 6 or 7;
+            bool burnt=!game.Detective&&game.Failed(SlotFault(s))&&s is 3 or 5 or 6 or 7;
             var part=game.Selected(s);
             string reason=present?game.ConflictFor(part):"";
             bool conflict=reason!=""&&(reason!="Не хватит БП"||s==7||s==6);
@@ -64,7 +65,7 @@ public partial class PCGame
         3=>Breakdown.FaultyRAM,5=>Breakdown.OverheatCPU,6=>Breakdown.FaultyGPU,_=>Breakdown.DeadPSU
     };
     void BuildProgress(){
-        float x=L+301,w=R-x-426;
+        float x=L+301,w=R-x-426-(showFps?196:0);
         var steps=Btn("",x,Y+7,w,61,()=>{if(game.Catalog)ToggleSummary();else{orderOpen=!orderOpen;Draw();}});
         steps.targetGraphic.color=Color.clear;
         steps.name="Этапы сборки";

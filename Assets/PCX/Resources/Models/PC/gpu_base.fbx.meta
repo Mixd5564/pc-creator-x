@@ -12,6 +12,11 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: Alloy_gpu_base
+    second: {fileID: 2100000, guid: 82a4edd5069913e408d8ab3644352327, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: Amber
     second: {fileID: 2100000, guid: ff13819af94f43f4f96392ece6c5c6c4, type: 2}
   - first:
@@ -39,6 +44,11 @@ ModelImporter:
       assembly: UnityEngine.CoreModule
       name: PCB
     second: {fileID: 2100000, guid: 7f3194b8ae6ff3e41920860b4904b079, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Powder
+    second: {fileID: 2100000, guid: d053dfdbe3068fa4a81af19cb5b7a679, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule

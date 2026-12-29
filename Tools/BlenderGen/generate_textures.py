@@ -1,5 +1,6 @@
-"""Deterministic, periodic 512px and 1024px maps. Run with Blender's bundled NumPy."""
+"""Deterministic, 512px artwork, 1K props and 2K hero maps. Run with Blender's bundled NumPy."""
 import struct
+import sys
 import zlib
 from pathlib import Path
 import numpy as np
@@ -17,8 +18,11 @@ def save(name, pixels):
     data = np.clip(pixels,0,255).astype('uint8')
     raw = b''.join(bytes([0])+row.tobytes() for row in data)
     header = struct.pack('>IIBBBBB',data.shape[1],data.shape[0],8,6 if data.shape[2]==4 else 2,0,0,0)
-    (out/(name+'.png')).write_bytes(bytes.fromhex('89504e470d0a1a0a')+
-        chunk(b'IHDR',header)+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b''))
+    png=(bytes.fromhex('89504e470d0a1a0a')+chunk(b'IHDR',header)+
+         chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b''))
+    path=out/(name+'.png')
+    if not path.exists() or path.read_bytes()!=png:
+        path.write_bytes(png)
 
 
 def noise(w,h):
@@ -41,6 +45,45 @@ def normal(name,height):
 
 def tint(rgb,grain):
     return np.array(rgb)+grain[:,:,None]
+
+
+def workshop_surfaces():
+    # Keep the existing UVs, PBR maps, plank boundaries and six-by-five tile layout.
+    global n, rng
+    n = 2048
+    rng = np.random.default_rng(802)
+    y,x = np.ogrid[:n,:n]
+    grain = rng.standard_normal((n,n),dtype=np.float32)
+    def edge(t,count):
+        return abs((t*count+n//2)%n-n//2)/count
+    joint = np.minimum(edge(x,6),edge(y,5))
+    bevel = 11*np.exp(-((joint-5)/2.8)**2) - 48*np.clip((4-joint)/2,0,1)
+    tile = rng.normal(0,3,(5,6))[y*5//n,x*6//n]
+    stone = 4*noise(7,7)+4*noise(34,34)+3*noise(139,139)+grain*3
+    flecks = np.clip(noise(354,354)*1.3+grain*.28-1.3,0,2)
+    save('concrete_floor',tint([106,116,124],stone+tile+bevel-13*flecks))
+    stucco = noise(178,178)+noise(345,345)*.65
+    save('painted_wall',tint([162,173,181],noise(6,6)*3.5+noise(36,36)*2.8+
+                              4*stucco-6*np.maximum(0,stucco-1.3)+grain*2))
+    for name,rgb in [('wood_top',[181,119,76]),('ash',[198,148,101])]:
+        # Vary ring width and bend the grain around small knots without hard UV edges.
+        bend = noise(4,8)*13+noise(9,24)*4
+        shade = 0
+        for i in range(4):
+            u,v = rng.integers(210,n-210),i*512+rng.integers(100,412)
+            radius = np.hypot((x-u)*.3,y-v)
+            bend += (y-v)*2.7*np.exp(-(radius/56)**2)
+            shade -= 24*np.exp(-(radius/15)**2)
+        phase = (y+bend)*(np.pi*2*49/n)
+        rings = np.sin(phase+.54*np.sin(phase)+noise(4,62)*.7)
+        plank = rng.uniform(-5,5,(4,1))[y//512,0]
+        fiber = noise(13,470)*5+noise(7,104)*4+noise(4,23)*6
+        save(name,tint(rgb,plank+fiber+shade+rings*6+grain*2-27*(y%512<4)))
+
+
+if '--surfaces-only' in sys.argv:
+    workshop_surfaces()
+    raise SystemExit(0)
 
 
 grain = noise(n,n)
@@ -150,7 +193,6 @@ runpy.run_path(str(Path(__file__).with_name("generate_winos.py")))
 
 # Full-size retail labels, printed with the same fonts as the game.
 # Install Pillow for Blender's Python in Logs/UiPython (see README).
-import sys
 root=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(root/'Logs/UiPython'))
 from PIL import Image, ImageDraw, ImageFont
@@ -331,11 +373,15 @@ Image.fromarray(np.uint8(np.dstack((ash+edge*116,ash+edge*42,ash+edge*8,alpha*25
 
 
 # Physical surfaces. Height is in texels, image rows run down (+Y normals run up).
-n=1024
-y,x=np.mgrid[:n,:n]
-rng=np.random.default_rng(705)
-grain=noise(n,n)
-wear=np.maximum(0,noise(18,19)+grain*.19-1)
+def resolution(size):
+    global n,y,x,grain,wear
+    n=size
+    y,x=np.mgrid[:n,:n].astype(np.int32)
+    grain=rng.standard_normal((n,n),dtype=np.float32)
+    wear=np.maximum(0,noise(18,19)+grain*.19-1)
+
+rng=np.random.default_rng(805)
+resolution(2048)
 def pbr(name,color,h,metal,smooth,base=None):
     save(base or name,color)
     normal(name+'_normal',h)
@@ -344,37 +390,108 @@ def pbr(name,color,h,metal,smooth,base=None):
     ao=np.clip(255-cavity*23,76,255)
     save(name+'_AO',np.repeat(ao[:,:,None],3,axis=2))
     zero=np.zeros_like(h)
-    save(name+'_Metallic',np.dstack((zero+metal,zero,zero,smooth+grain*3)))
+    save(name+'_Metallic',np.dstack((zero+metal,zero,zero,smooth+grain*3+wear*9)))
 
-pcb=tint([20,54,59],grain*2)
-height=np.zeros_like(grain)
-for i in range(120):
-    line=(x-int(rng.integers(n)))%n
-    row=(i*9+np.clip(line-70,0,58)*(1 if i//6%2 else -1))%n
-    d=(y-row+n/2)%n-n/2
-    trace=(abs(d)<=1)&(line<237)
-    pcb[trace]=[171,107,54] if i%3==0 else [57,127,110]
-    height[trace]=.23
-    via=(line-237)**2+d*d
-    pcb[via<30]=[236,183,92]
-    height[via<30]=.48
-    pcb[via<6]=[16,28,32]
-for i in range(128):
-    a,b=i%8*128+int(rng.integers(8,72)),i//8*64+8
-    pcb[b:b+22,a:a+38]=[224,241,226]
-    pcb[b+2:b+20,a+2:a+36]=[13,47,45]
-    pcb[b+5:b+17,a+5:a+33]=[199,190,154]
-    pcb[b+4:b+18,a+11:a+27]=[28,30,34]
-    height[b+5:b+17,a+5:a+33]=.76
-    height[b+4:b+18,a+11:a+27]=1.4
-    label(pcb,('R' if i%2 else 'C')+str(10+i),a,b+25,2,[238,246,230])
-
-silk=Image.fromarray(pcb.astype('uint8'))
+# Route fine bundles on a 45 degree grid. Vias, solder fillets and silk have
+# different heights so copper catches the task light independently of the mask.
+silk=Image.new('RGB',(n,n),'#123838')
+relief=Image.new('L',(n,n))
+ink,emboss=ImageDraw.Draw(silk),ImageDraw.Draw(relief)
+for group in range(32):
+    for bank in range(3):
+        start=int(rng.integers(16,202))+bank*642
+        dy=int(rng.integers(5,14))*8*(-1 if group%2 else 1)
+        for k in range(7):
+            a=start+7*k
+            b=group*64+8*k
+            bend=a+102+int(group%4)*19
+            u,v=a+410+k*6,b+dy
+            path=[(a,b),(bend,b),(bend+abs(dy),v),(u,v)]
+            ink.line(path,('#46877a','#276864','#327168','#b37944')[group%4],3)
+            emboss.line(path,32,3)
+            for cx,cy in ((a,b),(u,v)):
+                ink.ellipse((cx-4,cy-4,cx+4,cy+4),'#e6b565')
+                ink.ellipse((cx-2,cy-2,cx+2,cy+2),'#101e24')
+                emboss.ellipse((cx-4,cy-4,cx+4,cy+4),86)
+                emboss.ellipse((cx-2,cy-2,cx+2,cy+2),0)
+for i in range(192):
+    a,b=i%12*168+int(rng.integers(8,96)),i//12*128+int(rng.integers(8,56))
+    ink.rectangle((a,b,a+47,b+25),'#143232','#d7ded4',2)
+    ink.rounded_rectangle((a+4,b+5,a+43,b+20),4,'#c4c0af')
+    emboss.rounded_rectangle((a+4,b+5,a+43,b+20),4,121)
+    ink.rectangle((a+13,b+4,a+34,b+21),'#1c1c22')
+    emboss.rectangle((a+13,b+4,a+34,b+21),186)
+    etch(silk,a,b+31,('R' if i%2 else 'C')+str(100+i),15,'#e1ece1')
 for i,name in enumerate(('DIMM_A1','SYS_FAN','PCIEX16','M.2  PCIe')):
-    etch(silk,48+i*245,485,name,17,'#e1ece1')
-pbr('pcb',np.asarray(silk),height,np.where((height>0)&(height<1),182,9),58+height*83,'pcb_albedo')
+    etch(silk,48+i*490,965,name,26,'#e1ece1')
+height=np.asarray(relief).astype(np.float32)/100
+pbr('pcb',np.asarray(silk)+grain[:,:,None]*1.6,height+grain*.009,
+    np.where((height>.5)&(height<1.6),199,12),np.where(height>1.6,48,128+height*47),'pcb_albedo')
+del height
+scratches=np.zeros_like(grain)
+for i in range(520):
+    a,b=rng.integers(n,size=2)
+    scratches[b,a:a+int(rng.integers(7,178))]=rng.uniform(.06,.27)
+brush=noise(8,n)*.092+noise(22,317)*.042+grain*.012-scratches
+pbr('brushed_metal',tint([224,230,238],brush*85),brush,204,154+brush*146-wear*24)
+powder=noise(830,830)*.065+grain*.044
+pbr('powder',tint([224,230,237],powder*74),powder,69,87+powder*116)
+# Hexagonal cells, solid frame paint is a separate material.
+dx=np.abs((x+16*(y//28%2))%32-16)
+dy=np.abs(y%28-14)
+rim=np.clip((np.maximum(dy,.866*dx+.5*dy)-10.2)/2.8,0,1)
+pbr('vent',tint([15,17,20],rim*202+grain*3),rim*1.7+powder,133*rim,37+rim*82)
+del rim,dx,dy,scratches,brush
+fracture=Image.new('L',(n,n))
+draw=ImageDraw.Draw(fracture)
+for i in range(6):
+    a,b=round(i*n/6),int(rng.integers(150,n-150))
+    for j in range(34):
+        u,v=a+int(rng.integers(5,24)),b+int(rng.integers(-14,15))
+        draw.line((a,b,u,v),192-j*4,2 if j<12 else 1)
+        if j%9==4:draw.line((a,b,a+16,b+22,a+39,b+31),67,1)
+        a,b=u,v
+# The AO receivers span the entire 7.66 x 6.46 m floor and 1330 x 612 mm mat.
+joint=np.minimum(np.abs((x*6+n//2)%n-n//2)/6,np.abs((y*5+n//2)%n-n//2)/5)
+seam=np.clip(2.1-joint,0,1.4)/1.4+np.asarray(fracture)/255
+pore=np.maximum(0,noise(684,684)+grain*.31-1.6)
+stone=noise(34,34)*4+noise(138,138)*2+grain*4+noise(7,7)*5-pore*26
+pbr('concrete_floor',tint([106,116,124],stone-seam*46+wear*6),stone*.008-seam*1.1,4,
+    131+stone*1.3+wear*26+noise(11,12)*13-seam*68)
+pbr('painted_wall',tint([162,173,181],grain*4+noise(24,24)*2+noise(5,5)*4),
+    noise(498,498)*.11+grain*.056,0,36+wear*9)
+del seam,stone,pore
+warp=noise(4,8)*5
+wood=noise(6,1060)*6+8*np.sin(y*np.pi/17+warp)+noise(3,25)*6+4*np.sin(y*np.pi/4+warp*2)
+for name,rgb in [('wood_top',[181,119,76]),('ash',[198,148,101])]:
+    joint=(y%512<4)
+    pbr(name,tint(rgb,grain*2+wood-joint*29),wood*.013-joint*.38,0,112+wood*1.45-wear*19)
+mmx=np.round(x*1330/n).astype(np.int32)
+mmy=np.round(y*612/n).astype(np.int32)
+grid=(mmx%50<1.6)|(mmy%50==0)
+ticks=((mmx%5==0)&(mmy%50<np.where(mmx%10==0,6,3)))|((mmy%5==0)&(mmx%50<np.where(mmy%10==0,6,3)))
+# Individual millimetre divisions on the ruler along the lower edge.
+ticks|=((np.floor(x*1330/n)!=np.floor((x-1)*1330/n))&(mmy>599)&(mmy<605))
+pbr('esd_mat',tint([30,51,60],grain*2+grid*38+ticks*66+wear*5),grid*.07+grain*.058,0,45+grid*20+wear*15)
+del grid,ticks,wood,warp,powder
+resolution(1024)
 brush=noise(8,n)*.12+noise(22,217)*.045+grain*.013
-pbr('brushed_metal',tint([232,236,241],brush*62),brush,202,143+brush*108)
+powder=noise(394,394)*.06+grain*.032
+rubber=noise(342,342)*.11+grain*.054
+pbr('rubber',tint([32,36,41],rubber*53),rubber,0,48+rubber*81)
+plait=np.sin((x+y)*np.pi/8)*np.cos((x-y)*np.pi/12)
+pbr('braid',tint([218,223,227],plait*23+grain*4),plait*.41+grain*.035,4,61+plait*24)
+drive=Image.new('RGB',(n,n),'#dee3db')
+ImageDraw.Draw(drive).rectangle((0,35,n,207),'#1f374a')
+etch(drive,58,77,'ORION    /    STORAGE',86,'#fcfcfc')
+for i,line in enumerate(('SATA     3.0 Gb/s','DC 5V     •     12V','S/N  9448-03-AK','RoHS     •     QC  PASS')):
+    etch(drive,56,255+i*118,line,78)
+for i in range(133):
+    if (i*37%11)<7:ImageDraw.Draw(drive).rectangle((62+i*7,780,65+i*7,935),'#20313c')
+pbr('drive_label',np.asarray(drive),grain*.015,5,54+grain*5)
+edge=np.clip(1-np.minimum.reduce([x,y,n-1-x,n-1-y])/46,0,1)**2
+dust=edge*(np.maximum(0,grain-1.2)*64+noise(10,420)*11+28)
+save('glass_edge',np.dstack((tint([183,212,226],dust*.51),np.clip(14+dust,13,130))))
 etched=np.asarray(lid)[:,:,0]<130
 pbr('ihs',np.asarray(lid)+brush[:,:,None]*37,brush*.6-etched*.26,183,152-etched*67)
 for name,img in [('psu',Image.fromarray(psu.astype('uint8'))),('flash_label',tag)]:
@@ -389,28 +506,12 @@ for name,img in [('psu',Image.fromarray(psu.astype('uint8'))),('flash_label',tag
 strand=np.where((x//16+y//16)%4<2,x,y)
 weave=np.sin((strand%16+.5)*np.pi/16)
 pbr('carbon',tint([219,226,234],weave*17+grain*3),weave*.43+.04*np.cos(strand*np.pi/2),38,67+weave*30)
-powder=noise(394,394)*.06+grain*.032
-pbr('powder',tint([226,232,241],powder*61),powder,80,87+powder*70)
-r=np.hypot((x+16*(y//32%2))%32-16,y%32-16)
-rim=np.clip((r-9)/4,0,1)
-pbr('vent',tint([19,22,25],rim*194+grain*3),rim*2+powder,125*rim,38+rim*75)
-seam=np.clip(4-np.minimum(x,y),0,3)/3
-stone=noise(34,34)*5+grain*5+noise(7,7)*6
-pbr('concrete_floor',tint([108,119,128],stone-seam*46+wear*6),stone*.006-seam*.91,3,101+stone*.9+wear*21)
-pbr('painted_wall',tint([154,171,182],grain*4+noise(24,24)*2+noise(5,5)*4),noise(210,210)*.08+grain*.04,0,31+wear*6)
-wood=noise(6,525)*7+8*np.sin(y*np.pi/9+noise(4,8)*4)+noise(3,25)*6
-for name,rgb in [('wood_top',[184,121,73]),('ash',[198,143,91])]:
-    joint=(y%256<3)
-    pbr(name,tint(rgb,grain*2+wood-joint*29),wood*.012-joint*.28,0,92+wood*1.35-wear*17)
-grid=(x%128<2)|(y%128<2)
-ticks=((x%4==0)&(y%128<np.where(x%20==0,17,8)))|((y%4==0)&(x%128<np.where(y%20==0,17,8)))
-pbr('esd_mat',tint([30,51,60],grain*2+grid*36+ticks*56),grid*.07+grain*.048,0,45+grid*20)
 hole=np.hypot(x%128-64,y%128-64)
 pbr('pegboard',tint([53,72,86],grain*2-(hole<20)*44+((hole>=20)&(hole<24))*24),np.clip((hole-23)/3,-1,0)*2+powder,64,78+powder*32)
 weave=np.sin(x*np.pi/4)*np.cos(y*np.pi/4)
 pbr('linen',tint([46,115,126],grain*5+weave*14+noise(37,34)*3),weave*.18+grain*.035,0,35+weave*12)
 pbr('enamel',tint([200,211,202],grain+brush*11),brush*.19,94,152+brush*36)
-pbr('keycaps',np.asarray(atlas.resize((n,n),Image.Resampling.LANCZOS))[:,:,:3],grain*.026,2,64+grain*4)
+pbr('keycaps',np.asarray(atlas.resize((n,n),Image.Resampling.LANCZOS))[:,:,:3],grain*.044+powder*.45,2,51+grain*6)
 
 # Neutral dielectrics shared by mouse shells, key frames and display bezels.
 plastic=grain*.023+noise(320,320)*.032
@@ -432,3 +533,4 @@ for i,row in enumerate(json.loads((root/'Assets/PCX/Resources/Data/parts_catalog
     art.rectangle((u+3,v+4,u+7,v+27),['#ff8947','#32daf0','#af98ff','#ff4959'][i%4])
     art.text((u+14,v+16),title,font=face,anchor='lm',fill='#f0f7ff')
 plate.save(root/'Assets/PCX/Resources/Data/plates.png')
+workshop_surfaces()

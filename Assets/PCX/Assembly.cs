@@ -131,7 +131,7 @@ public partial class Workshop
                 if(Cleaning&&Real&&DustProgress>=.95f)action=AssemblyAction.InstallGlass;
                 else if(removing)BeginRemoval();
                 else if(originalGpu&&Real)BeginWires(true);
-                else {originalGpu=false;action=AssemblyAction.Select;}
+                else {if(originalGpu)clientTray|=1<<6;originalGpu=false;action=AssemblyAction.Select;}
                 break;
             case AssemblyAction.InstallGlass:
                 if(Real)Screws(AssemblyAction.SecureGlass,Glass);
@@ -155,7 +155,7 @@ public partial class Workshop
                 else if(--wire<0)RemovePaidPart();
                 break;
             case AssemblyAction.Loosen:
-                if(originalGpu){originalGpu=false;action=AssemblyAction.Select;}
+                if(originalGpu){originalGpu=false;clientTray|=1<<6;action=AssemblyAction.Select;}
                 else RemovePaidPart();
                 break;
             case AssemblyAction.ReleaseCpu:RemovePaidPart();break;
@@ -181,7 +181,11 @@ public partial class Workshop
     }
     void RemovePaidPart(){
         step--;
-        if(job==0&&step==4){int wires=os.unplugged;os=VirtualOS.ForJob(0,0);os.unplugged=wires;}
+        if(job==0&&step==4){
+            // Replacing a disk clears WinOS, but the firmware and lighting belong to the PC.
+            os=new VirtualOS{initialized=true,unplugged=os.unplugged,xmp=os.xmp,usbFirst=os.usbFirst,
+                fans=os.fans,Zone=os.Zone,siliconSeed=os.siliconSeed};
+        }
         int price=Catalog&&!legacyOrder&&LoosePart.Supported(Part)?(sandbox?0:UnitPrice(Selected(Part))):Cost(choice[Part]);
         if((fromStock&(1<<Part))!=0)ReturnStock(Part);
         else if(resale)MoveStock(Part,choice[Part],1);

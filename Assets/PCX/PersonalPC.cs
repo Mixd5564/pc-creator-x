@@ -92,8 +92,8 @@ public partial class PCGame
     void OpenPersonal(bool bench){
         int table=game.Layout.At(Item.PersonalPC).Table;
         if(game.Layout.Carrying||table>1||bench&&table!=1)return;
+        if(!bench&&game.Personal.missing!=0){ShowMissingPart();return;}
         if(!bench&&!game.Personal.disk.Connected(0)){if(table==0)RearDesk();else OpenPersonal(true);return;}
-        if(!bench&&game.Personal.missing!=0){Go(Page.NoSignal);return;}
         var view=game.PersonalComputer();
         if(!bench&&(!view.os.Power(view)||!view.os.Boot()||view.os.page!=OSPage.Desktop))return;
         home=game;game=view;caseOpen=home.Personal.open;

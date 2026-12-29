@@ -10,12 +10,14 @@ internal sealed partial class Rig
     readonly List<(Transform rotor,V axis)> fans=new List<(Transform,V)>();
     readonly Material braid=new Material(Resources.Load<Material>("Models/PC/Carbon"));
     static readonly Color32[] sleeveColors={new(25,28,36,255),new(245,245,242,255),new(236,39,47,255),new(12,224,205,255)};
-    readonly Material rgb=new Material(Resources.Load<Material>("Models/PC/RGB"));
+    readonly WorkshopMaterials materialPool;
+    readonly Material rgb=Resources.Load<Material>("Models/PC/RGB");
     GameObject glass;
-    readonly Light fanLight;
     readonly Transform usb,room;
     public readonly LightSwitch[] switches;
-    readonly Transform[] distant;
+    readonly Transform[] distant,sideDesks;
+    public readonly GarageLighting roomLight;
+    public readonly float shadowDistance;
     readonly V usbRest;
     bool overview;
     readonly Renderer[] leds=new Renderer[6];
@@ -73,7 +75,7 @@ internal sealed partial class Rig
         focalOffset=V.Lerp(fromOffset,toOffset,t);
     }
     public bool running;
-    RGBMode lighting;
+    public readonly GarageDecor decor;
     public readonly LivingProps living;
     public Rig(Camera camera){
         cam=camera;
@@ -81,9 +83,25 @@ internal sealed partial class Rig
         cam.nearClipPlane=.1f;
         cam.farClipPlane=110;
         room=Garage.Build(!Application.isBatchMode).transform;
+        materialPool=room.GetComponent<WorkshopMaterials>();
+        caseLights.Init(materialPool,"case");
+        stripLights.Init(materialPool,"garage.light.cozy");
+        towerLights[0].Init(materialPool,"office");
+        towerLights[1].Init(materialPool,"client");
         living=room.GetComponentInChildren<LivingProps>();
         switches=room.GetComponentsInChildren<LightSwitch>();
-        distant=new[]{room.Find("living"),room.Find("television"),room.Find("shelf_parts")};
+        shadowDistance=Garage.ShadowDistance(room);
+        cam.farClipPlane=shadowDistance;
+        roomLight=room.gameObject.AddComponent<GarageLighting>();
+        roomLight.Connect(switches);
+        distant=new[]{room.Find("living"),room.Find("television"),room.Find("shelf_parts"),room.Find("wall_clock"),
+            room.Find("room_garage/Outer"),room.Find("Reading"),room.Find("Moonlight")};
+        var desks=new System.Collections.Generic.List<Transform>();
+        foreach(Transform t in room)if(t.name is "desk_terminal" or "intake")desks.Add(t);
+        sideDesks=desks.ToArray();
+        Garage.Combine(room);
+        decor=new GarageDecor(room,material);
+        stripLights.Find(room,"Neon");
         for(int i=0;i<3;i++)rims[i]=Garage.CreateRim(room,i);
         InitHands();
         usb=room.Find("usb_drive");
@@ -93,12 +111,6 @@ internal sealed partial class Rig
         root.position=V.up*.056f;
         var chassis=shell=variants["case_mid"]=Load("case_mid",root,V.zero);
         glass=chassis.Find("GlassPanel").gameObject;
-        fanLight=new GameObject("Intake RGB",typeof(Light)).GetComponent<Light>();
-        fanLight.transform.SetParent(root,false);
-        fanLight.transform.localPosition=new V(1.42f,2.72f,-.58f);
-        fanLight.type=LightType.Point;
-        fanLight.shadows=LightShadows.None;
-        fanLight.range=3.65f;
         intakeGlow=Garage.IntakeGlow(room);
         InitIndicators(chassis);
         Module(0,new V(-57,261,60));
@@ -140,6 +152,8 @@ internal sealed partial class Rig
         model.localPosition=mount*.01f;
         model.localScale*=10;
         foreach(var r in model.GetComponentsInChildren<MeshRenderer>()){
+            r.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows=true;
             var t=r.transform;
             if(t.name.StartsWith("FanBlade")){
                 V axis=name.StartsWith("gpu_")||name.StartsWith("aio_")?V.up:name=="air_box"||t.name.Contains("_Side")?V.forward:V.right;
@@ -147,11 +161,13 @@ internal sealed partial class Rig
             }
             var slots=r.sharedMaterials;
             for(int i=0;i<slots.Length;i++){
-                if(slots[i].name=="RGB")slots[i]=rgb;
+                if(slots[i].name=="PSULabel")slots[i]=screenOff;
+                else if(slots[i].name=="RGB")slots[i]=caseLights.Use(slots[i]);
                 else if(name=="cables"&&slots[i].name=="Carbon")slots[i]=braid;
             }
             r.sharedMaterials=slots;
         }
+        if(name.StartsWith("case_"))Garage.Caster(model,"tower");
         return model;
     }
     void Module(int index,V mount){
@@ -161,15 +177,6 @@ internal sealed partial class Rig
             Load(id,group,mount);
             // Populate A2 and B2 first, then A1 and B1.
             if(index==3)foreach(int offset in new[]{32,-16,16})Load(id,group,mount+V.right*offset);
-            if(index==7){
-                var sticker=GameObject.CreatePrimitive(PrimitiveType.Quad);
-                Object.Destroy(sticker.GetComponent<Collider>());
-                sticker.name="PSU label";
-                sticker.transform.SetParent(group,false);
-                sticker.transform.localPosition=(mount+new V(63,35,-86))*.01f;
-                sticker.transform.localScale=new V(.67f,.42f,1);
-                sticker.GetComponent<Renderer>().sharedMaterial=Resources.Load<Material>("Models/Workshop/PSULabel");
-            }
             return group;
         }
         var basic=PartCatalog.Get(index);
@@ -208,7 +215,6 @@ internal sealed partial class Rig
             screenOn.SetTexture("_EmissionMap",wallpaper);
         }
         overview=showBench;
-        lighting=os?.rgbMode??RGBMode.Cyan;
         bool inserted=os!=null&&os.usb;
         usb.SetParent(inserted?root:room,false);
         usb.localPosition=inserted?new V(1.74f,4.50f,-.21f):usbRest;
@@ -225,22 +231,36 @@ internal sealed partial class Rig
             rims[i].sharedMaterial.SetColor("_EmissionColor",new Color(.14f,1.6f,2.4f)*intensity[i]);
         }
     }
-    public void EnterGarage(bool walk){
+    // The menu showcase and close-up bench share one case, room and camera.
+    // Stop both sets of renderers and physical controls before switching owners.
+    public void SuspendViews(){
+        root.gameObject.SetActive(false);
+        room.gameObject.SetActive(false);
+    }
+    public bool ShowcaseActive=>root.gameObject.activeInHierarchy;
+    public bool GarageActive=>distant[0].gameObject.activeInHierarchy;
+    public void EnterGarage(bool walk,bool menu=false){
+        if(!room.gameObject.activeSelf)room.gameObject.SetActive(true);
         // The close inspection camera uses the detailed PC in place of the walking model.
         foreach(var prop in distant)prop.gameObject.SetActive(walk);
-        if(!walk)Highlight(-1,0);
+        foreach(var prop in sideDesks)prop.gameObject.SetActive(!menu);
+        foreach(var control in switches)control.gameObject.SetActive(walk);
+        if(!walk){roomLight.Zone(false,V.zero);Highlight(-1,0);}
         cam.fieldOfView=walk?61:29;
     }
     public void Show(int count,bool gpuRemoved=false,bool[] choice=null,Workshop build=null){
         ConfigureModels(build);
         var sleeve=sleeveColors[build?.cableColor??0];
         braid.SetColor("_BaseColor",sleeve);
+        // The 212 mm blower card has its power header 45 mm inboard of the full-length cards.
+        leads[2].localPosition=parts[6].name=="HD gpu_blower"?V.left*.045f:V.zero;
         var atx=leads[0].GetComponent<Renderer>();
         var mats=atx.sharedMaterials;
         for(int i=0;i<mats.Length;i++){
-            if(build?.Case?.modelKey=="case_office")Matte(atx,i,mats[i]==braid?(Color)sleeve:new Color(.15f,.18f,.21f));
-            else atx.SetPropertyBlock(null,i);
+            var source=materialPool.Source(mats[i]);
+            mats[i]=build?.Case?.modelKey=="case_office"?Matte(source,source==braid?(Color)sleeve:new Color(.15f,.18f,.21f)):source;
         }
+        atx.sharedMaterials=mats;
         for(int i=0;i<4;i++){
             bool active=i<(build?.RamCount??2)&&!(build!=null&&build.Working&&build.removed&&build.repairIndex==1+i&&i<2);
             parts[3].GetChild(i).gameObject.SetActive(active);
@@ -264,30 +284,29 @@ internal sealed partial class Rig
     public void Tick(float center,bool menu,bool walk=false){
         power=running?Mathf.MoveTowards(power,1,Time.deltaTime*3):0;
         material.SetFloat("_Power",power);
-        var tint=VirtualOS.LightColor(lighting,Time.time);
-        rgb.SetColor("_EmissionColor",tint*(power*3));
-        fanLight.enabled=!walk&&!shell.name.StartsWith("case_office")&&power>0&&tint.maxColorComponent>0;
-        fanLight.color=tint;
-        fanLight.intensity=power*2.35f;
+        UpdateRGB(Time.time,walk);
         if(power>0)foreach(var f in fans)if(f.rotor.gameObject.activeInHierarchy)
             f.rotor.Rotate(f.axis,Time.deltaTime*power*320);
-        root.localRotation=Quaternion.Euler(0,walk?26:angle+(menu?Mathf.Sin(Time.time*.31f)*4:0),0);
+        root.localRotation=Quaternion.Euler(0,photo?0:walk?26:angle+(menu?Mathf.Sin(Time.time*.31f)*4:0),0);
         if(dusty)Shader.SetGlobalMatrix("_PCXWorldToCase",root.worldToLocalMatrix);
         if(walk){BlinkMail(Time.time);return;}
-        UpdatePanel();
+        if(originals.Count==0)UpdatePanel();else glass.SetActive(false);
+        if(photo){Pose();return;}
         float h=(menu?6.48f:6.89f)*Mathf.Max(1,1.76f/cam.aspect)/zoom;
         if(benchView){
             h=(shelf?7.77f:6.58f)*Mathf.Max(1,1.76f/cam.aspect)/zoom;
             // Leave room for the handle projecting towards the camera at all four corners.
             if(glassScrews)h=Mathf.Max(h,8.85f);
             if(rearPanel)h=8.35f;
-            if(overview&&!rearPanel)h*=1.13f;
+            if(overview&&!rearPanel)h*=Mathf.Lerp(1.17f,1.13f,focus);
         }
-        cam.transform.rotation=Quaternion.Euler(menu?10:glassScrews?0:7,0,0);
+        // Keep the task light below the HUD in the front overview. Preserve the close-up and screw views.
+        float pitch=benchView&&overview&&!rearPanel?Mathf.Lerp(3.5f,7,focus):7;
+        cam.transform.rotation=Quaternion.Euler(menu?10:glassScrews?0:pitch,0,0);
         V anchor=V.up*2.31f+new V(root.position.x,0,root.position.z);
         if(benchView){
             anchor+=root.TransformVector(focalOffset)*focus;
-            if(overview&&!rearPanel)anchor.x-=1.95f*(1-focus);
+            if(overview&&!rearPanel)anchor+=new V(-1.95f,.25f,0)*(1-focus);
             anchor+=cam.transform.up*((viewCenter-.5f)*h);
         }
         cam.transform.position=anchor-cam.transform.forward*(h*.5f/Mathf.Tan(cam.fieldOfView*Mathf.Deg2Rad*.5f))+V.right*(.5f-center)*h*cam.aspect;

@@ -37,8 +37,8 @@ public static class Factory
         PlayerSettings.productName = "PC Creator X";
         PlayerSettings.companyName = "PC Creator Mobile";
         AppIcon();
-        PlayerSettings.bundleVersion = "0.7.0";
-        PlayerSettings.Android.bundleVersionCode = 7;
+        PlayerSettings.bundleVersion = "0.8.0";
+        PlayerSettings.Android.bundleVersionCode = 8;
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.pccreatormobile.pccreatorx");
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
         PlayerSettings.allowedAutorotateToPortrait = false;
@@ -50,6 +50,9 @@ public static class Factory
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
         PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevel36;
         PlayerSettings.Android.useCustomKeystore = false;
+        PlayerSettings.SetStaticBatchingForPlatform(BuildTarget.Android,true);
+        PlayerSettings.Android.optimizedFramePacing=true;
+        PlayerSettings.MTRendering=true;
         EditorUserBuildSettings.buildAppBundle = false;
         var scene = File.Exists(ScenePath) ? EditorSceneManager.OpenScene(ScenePath) :
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -74,6 +77,9 @@ public static class Factory
             v.sharedProfile = p;
             EditorUtility.SetDirty(p);
         }
+        var camera=Camera.main.GetUniversalAdditionalCameraData();
+        camera.requiresDepthTexture=false;
+        camera.requiresColorTexture=false;
         ConfigureLighting();
         EditorSceneManager.SaveScene(scene, ScenePath);
         EditorBuildSettings.scenes = new[]{new EditorBuildSettingsScene(ScenePath,true)};
@@ -86,7 +92,9 @@ public static class Factory
         var light=GameObject.Find("Bench lamp").GetComponent<Light>();
         light.type=LightType.Directional;
         light.shadows=LightShadows.Soft;
-        light.shadowStrength=.68f;
+        light.shadowStrength=.76f;
+        light.shadowBias=.12f;
+        light.shadowNormalBias=.22f;
         light.transform.rotation=Quaternion.Euler(49,26,0);
         RenderSettings.sun=light;
         Garage.Ambient(1,UnityEngine.Object.FindAnyObjectByType<ReflectionProbe>());
@@ -104,20 +112,25 @@ public static class Factory
         Effect<Tonemapping>().mode.Override(TonemappingMode.ACES);
         Effect<ColorAdjustments>().contrast.Override(9);
         Effect<Vignette>().intensity.Override(.14f);
-        bloom.intensity.Override(.31f);
-        bloom.scatter.Override(.65f);
+        bloom.intensity.Override(.24f);
+        bloom.scatter.Override(.57f);
         bloom.threshold.Override(1.3f);
-        bloom.highQualityFiltering.Override(true);
+        bloom.highQualityFiltering.Override(false);
+        bloom.downscale.Override(BloomDownscaleMode.Half);
+        bloom.maxIterations.Override(2);
         EditorUtility.SetDirty(bloom);
         var probe=UnityEngine.Object.FindAnyObjectByType<ReflectionProbe>();
         if(!probe)probe=new GameObject("Workshop reflections",typeof(ReflectionProbe)).GetComponent<ReflectionProbe>();
         probe.transform.position=new Vector3(0,4.7f,-27.43f);
         probe.center=Vector3.zero;
-        probe.size=new Vector3(76,27,64);
+        probe.size=new Vector3(76,26.6f,64);
         probe.boxProjection=true;
-        probe.resolution=256;
+        probe.hdr=true;
+        probe.resolution=512;
         probe.farClipPlane=100;
-        probe.mode=ReflectionProbeMode.Custom;
+        probe.mode=ReflectionProbeMode.Realtime;
+        probe.refreshMode=ReflectionProbeRefreshMode.ViaScripting;
+        probe.timeSlicingMode=ReflectionProbeTimeSlicingMode.IndividualFaces;
         probe.customBakedTexture=AssetDatabase.LoadAssetAtPath<Cubemap>(ProbePath);
         return probe;
     }
@@ -149,7 +162,7 @@ public static class Factory
         Checks.Rules();
         Setup();
         Directory.CreateDirectory("Builds");
-        var report = BuildPipeline.BuildPlayer(new[]{ScenePath},"Builds/PC-Creator-X-0.7.0.apk",BuildTarget.Android,BuildOptions.None);
+        var report = BuildPipeline.BuildPlayer(new[]{ScenePath},"Builds/PC-Creator-X-0.8.0.apk",BuildTarget.Android,BuildOptions.None);
         if(report.summary.result!=BuildResult.Succeeded) throw new Exception("APK failed");
         Debug.Log("APK verified by Unity " + report.summary.totalSize);
     }
